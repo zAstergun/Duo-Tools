@@ -149,7 +149,13 @@
       }
     }
     if (event.data?.type === 'RELOAD_PAGE') {
-      window.location.reload();
+      if (isExtensionContextValid()) {
+        chrome.runtime.sendMessage({ action: 'reload_duolingo' }).catch(() => {
+          window.location.reload();
+        });
+      } else {
+        window.location.reload();
+      }
     }
     if (event.data?.type === 'START_AUTO_SEQUENCE') {
       sendCustomEvent('start_auto_sequence', { target: event.data.target, legendary: event.data.legendary, finishSection: event.data.finishSection });
@@ -170,6 +176,18 @@
         } catch (e) {}
       }
     }
+  });
+
+  document.addEventListener('duo_tools_log_error', (e) => {
+    if (!isExtensionContextValid()) return;
+    const data = e.detail?.data || {};
+    chrome.runtime.sendMessage({
+      action: 'log_error',
+      context: data.context || 'frontend',
+      error: data.msg,
+      level: data.level || 'error',
+      extraData: { stack: data.stack }
+    });
   });
 
   window.addEventListener('message', async (event) => {
@@ -457,10 +475,115 @@
     }
   }, 500);
 
-  if (document.body) {
+  // ─── 6. Smart Loading: aguarda o DOM do Duolingo estar pronto ──
+  // O Duolingo é uma SPA React — o body existe antes do app montar.
+  // Usamos um MutationObserver para esperar que o layout principal
+  // apareça, com um timeout de 10s que injeta um botão de reload.
+
+  const DUOLINGO_APP_SELECTORS = [
+    '#root [data-reactroot]',
+    '[data-test="skill-path"]',
+    '[data-test="home"]',
+    'main',
+    '#root > div > div'
+  ];
+
+  let appReadyHandled = false;
+  let forceReloadBtn = null;
+
+  function isDuolingoAppReady() {
+    return DUOLINGO_APP_SELECTORS.some(sel => document.querySelector(sel));
+  }
+
+  function onAppReady() {
+    if (appReadyHandled) return;
+    appReadyHandled = true;
+    // Remove o botão de reload forçado se existir
+    if (forceReloadBtn) {
+      forceReloadBtn.remove();
+      forceReloadBtn = null;
+    }
     initWidget();
+  }
+
+  function injectForceReloadButton() {
+    if (forceReloadBtn || appReadyHandled) return;
+    forceReloadBtn = document.createElement('button');
+    forceReloadBtn.textContent = '🔄 Duo Tools: Forçar Recarregamento';
+    forceReloadBtn.style.cssText = `
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 999999;
+      padding: 12px 20px;
+      border: none;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #1cb0f6, #58cc02);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+      transition: transform 0.2s, opacity 0.2s;
+      opacity: 0;
+      animation: dtReloadFadeIn 0.3s ease-out forwards;
+    `;
+    // Animação de fade in
+    const style = document.createElement('style');
+    style.textContent = '@keyframes dtReloadFadeIn { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:translateY(0); } }';
+    (document.head || document.documentElement).appendChild(style);
+
+    forceReloadBtn.addEventListener('click', () => {
+      if (isExtensionContextValid()) {
+        chrome.runtime.sendMessage({ action: 'reload_duolingo' }).catch(() => {
+          window.location.reload();
+        });
+      } else {
+        window.location.reload();
+      }
+    });
+    forceReloadBtn.addEventListener('mouseover', () => {
+      forceReloadBtn.style.transform = 'scale(1.05)';
+    });
+    forceReloadBtn.addEventListener('mouseout', () => {
+      forceReloadBtn.style.transform = 'scale(1)';
+    });
+    (document.body || document.documentElement).appendChild(forceReloadBtn);
+  }
+
+  function startSmartLoading() {
+    // Verifica imediatamente
+    if (isDuolingoAppReady()) {
+      onAppReady();
+      return;
+    }
+
+    // Observa o DOM para detectar quando o app monta
+    const loadingObserver = new MutationObserver(() => {
+      if (isDuolingoAppReady()) {
+        loadingObserver.disconnect();
+        clearTimeout(loadingTimeout);
+        onAppReady();
+      }
+    });
+    loadingObserver.observe(document.documentElement, { childList: true, subtree: true });
+
+    // Timeout de segurança: 10s sem app = botão de reload + inicializa widget mesmo assim
+    const loadingTimeout = setTimeout(() => {
+      loadingObserver.disconnect();
+      if (!appReadyHandled) {
+        console.log('[Duo Tools] App do Duolingo não detectado em 10s. Injetando botão de reload e inicializando widget.');
+        injectForceReloadButton();
+        // Inicializa o widget mesmo assim para que o usuário tenha acesso aos controles
+        onAppReady();
+      }
+    }, 10000);
+  }
+
+  if (document.body) {
+    startSmartLoading();
   } else {
-    document.addEventListener('DOMContentLoaded', initWidget);
+    document.addEventListener('DOMContentLoaded', startSmartLoading);
   }
 
 })();

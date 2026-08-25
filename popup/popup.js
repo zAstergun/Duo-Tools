@@ -11,6 +11,13 @@ function applyLanguage(lang, saveToStorage = true) {
       el.textContent = i18n[lang][key];
     }
   });
+
+  document.querySelectorAll('[data-i18n-title]').forEach(el => {
+    const key = el.getAttribute('data-i18n-title');
+    if (i18n[lang] && i18n[lang][key]) {
+      el.title = i18n[lang][key];
+    }
+  });
   
   // Atualiza as flags no cabeçalho
   document.querySelectorAll('.lang-flag').forEach(flag => {
@@ -78,5 +85,89 @@ if (btnRefresh) {
     });
   });
 }
+
+// ─── Reportar Erro ────────────────────────────────────────────
+const btnReportError = document.getElementById('btnReportError');
+const mainSettings = document.getElementById('mainSettings');
+const reportContainer = document.getElementById('reportContainer');
+const reportTextarea = document.getElementById('reportTextarea');
+const btnCopyReport = document.getElementById('btnCopyReport');
+const btnExportReport = document.getElementById('btnExportReport');
+const btnCloseReport = document.getElementById('btnCloseReport');
+const reportFeedback = document.getElementById('reportFeedback');
+
+let currentReportData = '';
+
+if (btnReportError && reportContainer) {
+  btnReportError.addEventListener('click', async () => {
+    try {
+      const response = await chrome.runtime.sendMessage({ action: 'get_error_log' });
+      const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+      const currentUrl = tabs?.[0]?.url || 'N/A';
+
+      const report = {
+        extensionVersion: response?.extensionVersion || 'unknown',
+        currentUrl: currentUrl,
+        timestamp: new Date().toISOString(),
+        userAgent: navigator.userAgent,
+        errors: response?.errorLog || []
+      };
+
+      currentReportData = JSON.stringify(report, null, 2);
+      if (reportTextarea) reportTextarea.value = currentReportData;
+      
+      if (mainSettings) mainSettings.style.display = 'none';
+      btnReportError.style.display = 'none';
+      reportContainer.style.display = 'flex';
+    } catch (err) {
+      console.warn('[Duo Tools] Erro ao buscar log:', err);
+    }
+  });
+}
+
+if (btnCloseReport) {
+  btnCloseReport.addEventListener('click', () => {
+    if (mainSettings) mainSettings.style.display = 'block';
+    if (btnReportError) btnReportError.style.display = 'flex';
+    if (reportContainer) reportContainer.style.display = 'none';
+  });
+}
+
+if (btnCopyReport && reportFeedback) {
+  btnCopyReport.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(currentReportData);
+      reportFeedback.textContent = (i18n[currentLang] && i18n[currentLang]['report_copied']) ? i18n[currentLang]['report_copied'] : '✅ Log copiado!';
+      reportFeedback.style.color = '#58cc02';
+      reportFeedback.style.display = 'block';
+      setTimeout(() => { reportFeedback.style.display = 'none'; }, 3000);
+    } catch (err) {
+      reportFeedback.textContent = (i18n[currentLang] && i18n[currentLang]['report_err_copy']) ? i18n[currentLang]['report_err_copy'] : '❌ Erro ao copiar';
+      reportFeedback.style.color = '#ff4b4b';
+      reportFeedback.style.display = 'block';
+      setTimeout(() => { reportFeedback.style.display = 'none'; }, 3000);
+    }
+  });
+}
+
+if (btnExportReport) {
+  btnExportReport.addEventListener('click', () => {
+    const text = document.getElementById('reportTextarea').value;
+    if (!text) return;
+    const blob = new Blob([text], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `duo_tools_error_log.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+}
+
+document.getElementById('btnClearLog').addEventListener('click', () => {
+  chrome.runtime.sendMessage({ action: 'clear_error_log' }, () => {
+    document.getElementById('reportTextarea').value = '[]';
+  });
+});
 
 init();

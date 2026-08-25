@@ -62,7 +62,15 @@ const i18n = {
     'seq_stat_err_map': '🛑 Mapa da seção não encontrado.',
     'seq_stat_err_empty': '🛑 Nenhuma lição disponível na seção.',
     'seq_prog_lessons': '{0} / {1} Lições',
-    'seq_prog_until_end': '{0} lições (Até o fim da seção)'
+    'seq_prog_until_end': '{0} lições (Até o fim da seção)',
+    'btn_report_error': '🐞 Reportar Erro',
+    'report_copied': '✅ Log copiado!',
+    'report_debug_log': 'Debug Log',
+    'btn_close': 'Fechar',
+    'report_warning': '⚠️ Envie este log no Discord se houver erro',
+    'btn_copy': 'Copiar',
+    'btn_export': 'Exportar',
+    'btn_clear_log_title': 'Limpar histórico de logs'
   },
   'en-US': {
     'loading': 'loading…',
@@ -127,7 +135,15 @@ const i18n = {
     'seq_stat_err_map': '🛑 Section map not found.',
     'seq_stat_err_empty': '🛑 No lessons available in the section.',
     'seq_prog_lessons': '{0} / {1} Lessons',
-    'seq_prog_until_end': '{0} lessons (Until end of section)'
+    'seq_prog_until_end': '{0} lessons (Until end of section)',
+    'btn_report_error': '🐞 Report Error',
+    'report_copied': '✅ Log copied!',
+    'report_debug_log': 'Debug Log',
+    'btn_close': 'Close',
+    'report_warning': '⚠️ Send this log to Discord if there is an error',
+    'btn_copy': 'Copy',
+    'btn_export': 'Export',
+    'btn_clear_log_title': 'Clear log history'
   },
   'es-ES': {
     'loading': 'cargando…',
@@ -192,7 +208,15 @@ const i18n = {
     'seq_stat_err_map': '🛑 Mapa de la sección no encontrado.',
     'seq_stat_err_empty': '🛑 No hay lecciones disponibles en la sección.',
     'seq_prog_lessons': '{0} / {1} Lecciones',
-    'seq_prog_until_end': '{0} lecciones (Hasta el final de la sección)'
+    'seq_prog_until_end': '{0} lecciones (Hasta el final de la sección)',
+    'btn_report_error': '🐞 Reportar Error',
+    'report_copied': '✅ ¡Log copiado!',
+    'report_debug_log': 'Debug Log',
+    'btn_close': 'Cerrar',
+    'report_warning': '⚠️ Envía este registro a Discord si hay un error',
+    'btn_copy': 'Copiar',
+    'btn_export': 'Exportar',
+    'btn_clear_log_title': 'Borrar historial de registros'
   },
   'zh-CN': {
     'loading': '加载中…',
@@ -257,7 +281,15 @@ const i18n = {
     'seq_stat_err_map': '🛑 未能找到本单元关卡地图。',
     'seq_stat_err_empty': '🛑 当前单元中没有任何可解答的课程。',
     'seq_prog_lessons': '{0} / {1} 节课',
-    'seq_prog_until_end': '{0} 节课 (直至单元完结)'
+    'seq_prog_until_end': '{0} 节课 (直至单元完结)',
+    'btn_report_error': '🐞 报告错误',
+    'report_copied': '✅ 日志已复制！',
+    'report_debug_log': '调试日志',
+    'btn_close': '关闭',
+    'report_warning': '⚠️ 如果发生错误，请将此日志发送到Discord',
+    'btn_copy': '复制',
+    'btn_export': '导出',
+    'btn_clear_log_title': '清除日志历史记录'
   },
   'hi-IN': {
     'loading': 'लोड हो रहा है…',
@@ -322,7 +354,15 @@ const i18n = {
     'seq_stat_err_map': '🛑 अनुभाग मानचित्र नहीं मिला।',
     'seq_stat_err_empty': '🛑 अनुभाग में कोई पाठ उपलब्ध नहीं है।',
     'seq_prog_lessons': '{0} / {1} पाठ',
-    'seq_prog_until_end': '{0} पाठ (अनुभाग के अंत तक)'
+    'seq_prog_until_end': '{0} पाठ (अनुभाग के अंत तक)',
+    'btn_report_error': '🐞 त्रुटि की रिपोर्ट करें',
+    'report_copied': '✅ लॉग कॉपी किया गया!',
+    'report_debug_log': 'डीबग लॉग',
+    'btn_close': 'बंद करें',
+    'report_warning': '⚠️ कोई त्रुटि होने पर इस लॉग को Discord पर भेजें',
+    'btn_copy': 'कॉपी करें',
+    'btn_export': 'निर्यात करें',
+    'btn_clear_log_title': 'लॉग इतिहास साफ़ करें'
   },
   'fr-FR': {
     'loading': 'chargement…',
@@ -387,7 +427,15 @@ const i18n = {
     'seq_stat_err_map': '🛑 Carte de la section introuvable.',
     'seq_stat_err_empty': '🛑 Aucune leçon disponible dans la section.',
     'seq_prog_lessons': '{0} / {1} Leçons',
-    'seq_prog_until_end': '{0} leçons (Jusqu\'à la fin de la section)'
+    'seq_prog_until_end': '{0} leçons (Jusqu\'à la fin de la section)',
+    'btn_report_error': '🐞 Signaler une erreur',
+    'report_copied': '✅ Journal copié !',
+    'report_debug_log': 'Journal de débogage',
+    'btn_close': 'Fermer',
+    'report_warning': '⚠️ Envoyez ce journal sur Discord en cas d\'erreur',
+    'btn_copy': 'Copier',
+    'btn_export': 'Exporter',
+    'btn_clear_log_title': 'Effacer l\'historique des journaux'
   },
   'ar-SA': {
     'loading': 'جاري التحميل…',
@@ -452,7 +500,15 @@ const i18n = {
     'seq_stat_err_map': '🛑 لم يتم العثور على خريطة القسم.',
     'seq_stat_err_empty': '🛑 لا توجد دروس متاحة في القسم.',
     'seq_prog_lessons': '{0} / {1} دروس',
-    'seq_prog_until_end': '{0} درسًا (حتى نهاية القسم)'
+    'seq_prog_until_end': '{0} درسًا (حتى نهاية القسم)',
+    'btn_report_error': '🐞 الإبلاغ عن خطأ',
+    'report_copied': '✅ تم نسخ السجل!',
+    'report_debug_log': 'سجل التصحيح',
+    'btn_close': 'إغلاق',
+    'report_warning': '⚠️ أرسل هذا السجل إلى Discord في حال وجود خطأ',
+    'btn_copy': 'نسخ',
+    'btn_export': 'تصدير',
+    'btn_clear_log_title': 'مسح سجل السجلات'
   },
   'ru-RU': {
     'loading': 'загрузка…',
@@ -517,6 +573,14 @@ const i18n = {
     'seq_stat_err_map': '🛑 Карта раздела не найдена.',
     'seq_stat_err_empty': '🛑 Нет доступных уроков в разделе.',
     'seq_prog_lessons': '{0} / {1} Уроков',
-    'seq_prog_until_end': '{0} уроков (До конца раздела)'
+    'seq_prog_until_end': '{0} уроков (До конца раздела)',
+    'btn_report_error': '🐞 Сообщить об ошибке',
+    'report_copied': '✅ Журнал скопирован!',
+    'report_debug_log': 'Журнал отладки',
+    'btn_close': 'Закрыть',
+    'report_warning': '⚠️ Отправьте этот журнал в Discord, если возникла ошибка',
+    'btn_copy': 'Копировать',
+    'btn_export': 'Экспорт',
+    'btn_clear_log_title': 'Очистить историю журналов'
   }
 };

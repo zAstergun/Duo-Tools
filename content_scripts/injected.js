@@ -19,10 +19,24 @@ frame.style.display = "none";
 (document.body || document.documentElement).appendChild(frame);
 
 if (DEBUG) {
-    window.log = frame.contentWindow.console.log
+    const frameConsole = frame.contentWindow.console.log;
+    window.log = (...args) => {
+        frameConsole(...args);
+        const msg = args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' ');
+        window.logError('info_log', msg, undefined, 'info');
+    };
 } else {
-    window.log = () => {}
+    window.log = (...args) => {
+        const msg = args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' ');
+        window.logError('info_log', msg, undefined, 'info');
+    };
 }
+
+window.logError = (context, msg, stack, level = 'error') => {
+    const event = document.createEvent('CustomEvent');
+    event.initCustomEvent('duo_tools_log_error', true, true, { data: { context, msg, stack, level } });
+    document.dispatchEvent(event);
+};
 
 window.log("[Duo Tools] injected.js carregado!");
 
@@ -79,6 +93,62 @@ function updateAutoSeqState(updates) {
     window.postMessage({ source: 'duo-tools-seq-progress', autoSeqState: window.auto_seq_state, autoSeqConfig: window.auto_seq_config }, '*');
 }
 
+// ─── Tipos de nó de áudio/escuta (DuoRadio) ─────────────────────
+const AUDIO_NODE_TYPES = ['duo_radio', 'audio', 'listen', 'podcast', 'radio', 'duoradio'];
+
+function getNodeLessonType(metaType) {
+    if (metaType === 'story') return 'story';
+    if (AUDIO_NODE_TYPES.includes(metaType?.toLowerCase?.())) return 'audio';
+    return 'lesson';
+}
+
+// ─── Leitura de metadados do React Fiber (nível de módulo) ───────
+// Extraída do closure de inject_skill_buttons para uso compartilhado
+// com scheduleNextLessonInSequence e outros consumidores.
+function getSkillMetadata(skill_node) {
+    const fiber = window.ru.ReactFiber(skill_node);
+    if (!fiber) return null;
+    // Path primário (nós tradicionais)
+    let meta = fiber?.child?.memoizedProps?.level;
+    if (meta) return meta;
+    // Fallback 1: path direto
+    meta = fiber?.memoizedProps?.level;
+    if (meta) return meta;
+    // Fallback 2: path mais profundo (duo_radio pode ter nível extra de nesting)
+    meta = fiber?.child?.child?.memoizedProps?.level;
+    if (meta) return meta;
+
+    // Fallback 3: busca profunda na direção child (até 5 níveis)
+    function findLevelInChildren(node, depth) {
+        if (!node || depth > 5) return null;
+        if (node.memoizedProps?.level) return node.memoizedProps.level;
+        // Tenta child e sibling no mesmo nível
+        return findLevelInChildren(node.child, depth + 1)
+            || findLevelInChildren(node.sibling, depth + 1);
+    }
+    meta = findLevelInChildren(fiber, 0);
+    if (meta) return meta;
+
+    // Fallback 4: busca na direção return (até 10 níveis)
+    let cursor = fiber;
+    for (let i = 0; i < 10 && cursor; i++) {
+        if (cursor.memoizedProps?.level) return cursor.memoizedProps.level;
+        cursor = cursor.return;
+    }
+
+    // Fallback 5: busca via sibling direto (nós irmãos em layouts grid)
+    if (fiber.sibling?.memoizedProps?.level) return fiber.sibling.memoizedProps.level;
+    if (fiber.sibling?.child?.memoizedProps?.level) return fiber.sibling.child.memoizedProps.level;
+
+    // Nada encontrado — log para telemetria
+    const dataTest = skill_node.getAttribute?.('data-test') || '';
+    const tagInfo = skill_node.tagName || '';
+    if (dataTest || tagInfo) {
+        window.log(`[Duo Tools] Nó sem metadados React: data-test="${dataTest}" tag=${tagInfo}`);
+    }
+    return null;
+}
+
 // Loop contínuo da Sequência Automática quando o usuário entra ou está em uma lição
 setInterval(() => {
     const currentUrl = document.location.href;
@@ -118,7 +188,8 @@ setInterval(() => {
         challenge.solve().then(() => {
             challenge.click_next();
             window.autolingo.solving = false;
-        }).catch(() => {
+        }).catch(error => {
+            if (window.logError) window.logError('challenge_solver', error?.message || String(error), error?.stack);
             if (window.autolingo) window.autolingo.solving = false;
         });
     }
@@ -156,6 +227,7 @@ const inject = (extension_id) => {
             window.autolingo.solving = false;
         }).catch(error => {
             console.error(error);
+            if (window.logError) window.logError('challenge_solver_manual', error?.message || String(error), error?.stack);
             if (window.autolingo) window.autolingo.solving = false;
         });
     });
@@ -206,11 +278,14 @@ const inject_skill_buttons = () => {
 
             set_hotkeys();
 
+            // getSkillMetadata() definida no nível de módulo (acima)
+            // para ser acessível tanto aqui quanto em scheduleNextLessonInSequence()
+
             function processSkillNode(skillNode) {
                 const skillNodes = [...skillNode?.querySelector("div")?.children || []];
                 
                 skillNodes.forEach(skill_node => {
-                    const skill_metadata = window.ru.ReactFiber(skill_node)?.child?.memoizedProps?.level;
+                    const skill_metadata = getSkillMetadata(skill_node);
                     if (!skill_metadata) return;
 
                     const unlocked = skill_metadata.state !== "locked";
@@ -240,7 +315,7 @@ const inject_skill_buttons = () => {
                         autolingo_skill_container.dataset.buttonState = desiredButtonState;
                         skill_node.appendChild(autolingo_skill_container);
 
-                        const lessonType = skill_metadata.type === "story" ? "story" : "lesson";
+                        const lessonType = getNodeLessonType(skill_metadata.type);
 
                         if (shouldShowStartButton) {
                             let start_autolingo_skill_tooltip = document.createElement("DIV");
@@ -304,7 +379,9 @@ const inject_skill_buttons = () => {
                 }
             });
 
-            currentObserver.observe(targetNode, { childList: true, subtree: true });
+            if (targetNode instanceof Node) {
+                currentObserver.observe(targetNode, { childList: true, subtree: true });
+            }
             currentObservedSkillPath = targetNode;
             isSkillButtonsInjected = true;
         }
@@ -348,6 +425,101 @@ const set_hotkeys = () => {
         }
     });
 }
+
+// ─── Observador global de modais de fala/escuta ────────────────
+// Dispensa automaticamente modais "Não posso falar/ouvir" que aparecem
+// ANTES do solver iniciar, independente do ciclo de resolução.
+const SPEECH_LISTEN_SELECTORS = [
+    '[data-test="player-skip"]',
+    '[data-test*="cant-speak"]',
+    '[data-test*="cant-listen"]',
+    'button[data-test*="skip"]'
+];
+
+const SPEECH_LISTEN_TEXTS = [
+    // PT
+    'não posso falar', 'nao posso falar', 'não posso ouvir', 'nao posso ouvir',
+    // EN
+    "can't speak", 'cannot speak', "can\u2019t speak", "can't listen", 'cannot listen', "can\u2019t listen",
+    // ES
+    'no puedo hablar', 'no puedo escuchar',
+    // FR
+    'ne peux pas parler', 'ne peux pas écouter',
+    // DE
+    'nicht sprechen', 'nicht hören',
+    // IT
+    'non posso parlare', 'non posso ascoltare',
+    // RU
+    'не могу говорить', 'не могу слушать',
+    // ZH
+    '无法说话', '无法听'
+];
+
+function tryDismissSpeechListenModal(root) {
+    // 1. Tenta por data-test
+    for (const sel of SPEECH_LISTEN_SELECTORS) {
+        const btn = (root || document).querySelector(sel);
+        if (btn) {
+            const target = btn.closest('button, [role="button"], a') || btn;
+            window.log('[Duo Tools] Modal de fala/escuta dispensado (data-test):', sel);
+            target.removeAttribute('disabled');
+            target.click();
+            const fiber = window.ru?.ReactFiber(target);
+            if (fiber?.memoizedProps?.onClick) {
+                try { fiber.memoizedProps.onClick(new MouseEvent('click', { bubbles: true })); } catch(e) {}
+            }
+            return true;
+        }
+    }
+    // 2. Fallback por texto
+    const candidates = Array.from((root || document).querySelectorAll('button, [role="button"]'));
+    for (const btn of candidates) {
+        const text = btn.textContent?.trim().toLowerCase() || '';
+        if (!text || text.length > 60) continue;
+        if (SPEECH_LISTEN_TEXTS.some(t => text.includes(t))) {
+            const target = btn.closest('button, [role="button"], a') || btn;
+            window.log('[Duo Tools] Modal de fala/escuta dispensado (texto):', text);
+            target.removeAttribute('disabled');
+            target.click();
+            const fiber = window.ru?.ReactFiber(target);
+            if (fiber?.memoizedProps?.onClick) {
+                try { fiber.memoizedProps.onClick(new MouseEvent('click', { bubbles: true })); } catch(e) {}
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+// Observa inserções no DOM durante lições para dispensar modais instantaneamente
+let speechModalObserver = null;
+function startSpeechModalObserver() {
+    if (speechModalObserver) return;
+    speechModalObserver = new MutationObserver((mutations) => {
+        for (const mutation of mutations) {
+            for (const node of (mutation.addedNodes || [])) {
+                if (!(node instanceof Element)) continue;
+                tryDismissSpeechListenModal(node);
+            }
+        }
+    });
+    const target = document.body || document.documentElement;
+    if (target instanceof Node) {
+        speechModalObserver.observe(target, { childList: true, subtree: true });
+    }
+}
+
+// Ativa o observador quando estamos em uma URL de lição
+setInterval(() => {
+    const currentUrl = document.location.href;
+    const isLessonUrl = currentUrl.includes('/lesson') || currentUrl.includes('/practice') || currentUrl.includes('/story') || currentUrl.includes('/legendary') || currentUrl.includes('/unit-test') || currentUrl.includes('/checkpoint') || currentUrl.includes('/placement');
+    if (isLessonUrl && !speechModalObserver) {
+        startSpeechModalObserver();
+    } else if (!isLessonUrl && speechModalObserver) {
+        speechModalObserver.disconnect();
+        speechModalObserver = null;
+    }
+}, 1000);
 
 // ─── Event Listeners ─────────────────────────────────────────
 
@@ -433,7 +605,7 @@ function scheduleNextLessonInSequence() {
         if (!targetNode) {
             if (attempts > 25) {
                 clearInterval(findNextInterval);
-                updateAutoSeqState({ isRunning: false, completed: true, statusText: "🛑 Mapa da seção não encontrado.", statusKey: "seq_stat_err_map", statusArgs: [], statusType: "error" });
+                updateAutoSeqState({ isRunning: false, completed: true, statusText: "🛑 Mapa da seção não encontrado.", statusKey: "seq_stat_err_map", statusArgs: [], statusType: "warning" });
                 window.auto_seq_config.enabled = false;
             }
             return;
@@ -448,7 +620,7 @@ function scheduleNextLessonInSequence() {
         unitElements.forEach(unit => {
             const skillNodes = [...unit?.querySelector("div")?.children || []];
             skillNodes.forEach(skill_node => {
-                const skill_metadata = window.ru?.ReactFiber(skill_node)?.child?.memoizedProps?.level;
+                const skill_metadata = getSkillMetadata(skill_node);
                 if (!skill_metadata) return;
                 const unlocked = skill_metadata.state !== "locked";
                 if (unlocked && skill_metadata.type !== "chest") {
@@ -459,8 +631,17 @@ function scheduleNextLessonInSequence() {
 
         if (validNodes.length === 0) {
             window.auto_seq_config.enabled = false;
-            updateAutoSeqState({ isRunning: false, completed: true, statusText: "🛑 Nenhuma lição disponível na seção.", statusKey: "seq_stat_err_empty", statusArgs: [], statusType: "error" });
+            updateAutoSeqState({ isRunning: false, completed: true, statusText: "🛑 Nenhuma lição disponível na seção.", statusKey: "seq_stat_err_empty", statusArgs: [], statusType: "warning" });
             return;
+        }
+
+        // Helper: verifica se TODOS os nós elegíveis já estão com Titã completo
+        function checkTitanComplete(nodes) {
+            return nodes.every(item => {
+                // Nós de áudio não têm Titã, então não devem bloquear a conclusão da seção
+                if (getNodeLessonType(item.meta.type) === "audio") return true;
+                return item.meta.state === "legendary" || item.meta.state === "locked";
+            });
         }
 
         // 4. Decidir qual o próximo exercício pela preferência (Normal vs Lendário/Titã)
@@ -469,8 +650,13 @@ function scheduleNextLessonInSequence() {
         let isLegendaryAttempt = false;
 
         if (preferLegendary) {
-            // Primeiro tenta lições elegíveis para Titã (passed, gold, completed)
-            targetLesson = validNodes.find(item => item.meta.state === "passed" || item.meta.state === "gold" || item.meta.state === "completed");
+            // Primeiro tenta lições elegíveis para Titã: DEVEM ser "passed"/"gold"/"completed" mas NÃO "legendary"
+            // E não podem ser do tipo "audio", pois exercícios de escuta não têm Titã
+            targetLesson = validNodes.find(item =>
+                getNodeLessonType(item.meta.type) !== "audio"
+                && (item.meta.state === "passed" || item.meta.state === "gold" || item.meta.state === "completed")
+                && item.meta.state !== "legendary"
+            );
             if (targetLesson) {
                 isLegendaryAttempt = true;
             } else {
@@ -478,8 +664,15 @@ function scheduleNextLessonInSequence() {
                 targetLesson = validNodes.find(item => item.meta.state !== "legendary" && item.meta.state !== "locked" && item.meta.state !== "passed" && item.meta.state !== "gold" && item.meta.state !== "completed");
                 isLegendaryAttempt = false;
                 if (!targetLesson) {
-                    // Todas já são legendary ou não há mais nada
-                    targetLesson = validNodes.find(item => item.meta.state !== "locked");
+                    // Verifica se todos já completaram Titã
+                    if (checkTitanComplete(validNodes)) {
+                        window.log("[Duo Tools] Todos os nós da seção já são Titã/Lendário!");
+                        window.auto_seq_config.enabled = false;
+                        updateAutoSeqState({ isRunning: false, completed: true, statusText: "🏆 Toda a seção já é Titã!", statusKey: "seq_stat_section_finished", statusArgs: [], statusType: "success" });
+                        return;
+                    }
+                    // Há nós mas nenhum elegível — pode ser um nó desconhecido
+                    targetLesson = validNodes.find(item => item.meta.state !== "locked" && item.meta.state !== "legendary");
                 }
             }
         } else {
@@ -489,8 +682,13 @@ function scheduleNextLessonInSequence() {
         // 5. Parar se alcançou a última lição possível da seção atual
         if (!targetLesson) {
             window.log("[Duo Tools] Última lição da seção alcançada. Não há mais lições disponíveis na seção atual.");
-            const finishMsg = window.auto_seq_config.finishSection ? "🏆 Toda a seção foi concluída com sucesso!" : "🛑 Fim da seção alcançado! Sequência encerrada.";
-            const finishKey = window.auto_seq_config.finishSection ? "seq_stat_section_finished" : "seq_stat_section_end";
+            const allTitan = checkTitanComplete(validNodes);
+            const finishMsg = allTitan
+                ? "🏆 Toda a seção já é Titã!"
+                : (window.auto_seq_config.finishSection ? "🏆 Toda a seção foi concluída com sucesso!" : "🛑 Fim da seção alcançado! Sequência encerrada.");
+            const finishKey = allTitan
+                ? "seq_stat_section_finished"
+                : (window.auto_seq_config.finishSection ? "seq_stat_section_finished" : "seq_stat_section_end");
             window.auto_seq_config.enabled = false;
             updateAutoSeqState({ isRunning: false, completed: true, statusText: finishMsg, statusKey: finishKey, statusArgs: [], statusType: "success" });
             return;
@@ -503,7 +701,7 @@ function scheduleNextLessonInSequence() {
         const progArgs = window.auto_seq_config.finishSection ? [] : [window.auto_seq_state.current + 1, window.auto_seq_state.target];
         updateAutoSeqState({ isRunning: true, statusText: progressText, statusKey: progKey, statusArgs: progArgs, statusType: "" });
         
-        const lessonType = targetLesson.meta.type === "story" ? "story" : "lesson";
+        const lessonType = getNodeLessonType(targetLesson.meta.type);
         const ds = new DuolingoSkill(targetLesson.node, lessonType);
         if (isLegendaryAttempt) {
             ds.start('[data-test="legendary-node-button"]', true);
@@ -579,6 +777,5 @@ document.addEventListener("lesson_completed_transition", () => {
     updateAutoSeqState({ isRunning: true, statusText: nextStatus, statusKey: nextKey, statusArgs: nextArgs, statusType: "" });
     scheduleNextLessonInSequence();
 });
-
 // Inicia: pede o extension_id para o content-script.js
 window.dispatchEvent(new CustomEvent("get_extension_id", { detail: null }));

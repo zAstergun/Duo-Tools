@@ -135,6 +135,8 @@ export default class DuolingoChallenge {
                 break;
             case "speak":
             case "listenSpeak":
+            case "listenRepeat":
+            case "listenPronunciation":
                 await autolingo.skip_speak();
                 break;
             case "listenMatch":
@@ -156,6 +158,7 @@ export default class DuolingoChallenge {
             case "listenComplete":
                 await autolingo.solve_complete_reverse_translation();
                 break;
+            case "radioListen":
             case "patternTapComplete":
             case "orderTapComplete":
             case "radioBinary":
@@ -206,46 +209,57 @@ export default class DuolingoChallenge {
     }
 
     proactive_speech_skip () {
-        let skip_button = document.querySelector("[data-test*='cant-speak'], button[data-test*='cant-speak']");
+        // Tenta primeiro por data-test (mais confiável e independente de idioma)
+        let skip_button = document.querySelector("[data-test*='cant-speak'], [data-test*='cant-listen'], [data-test='player-skip'], button[data-test*='cant-speak'], button[data-test*='cant-listen']");
         if (!skip_button) {
             const candidates = Array.from(document.querySelectorAll("button, [role='button'], a, div[class*='button'], div[class*='Button']"));
             skip_button = candidates.find(b => {
                 const text = b.textContent?.trim().toLowerCase() || "";
                 if (!text || text.length > 60) return false;
-                // Exige EXPRESSAMENTE frases denotando impossibilidade de falar (nunca botões "Pular" nem de áudio)
+                // Exige EXPRESSAMENTE frases denotando impossibilidade de falar OU ouvir
                 if (
                     text.includes("não posso falar") || text.includes("nao posso falar") ||
-                    text.includes("can't speak") || text.includes("cannot speak") || text.includes("can’t speak") ||
-                    text.includes("no puedo hablar") || text.includes("ne peux pas parler") ||
-                    text.includes("nicht sprechen") || text.includes("non posso parlare") ||
-                    text.includes("не могу говорить") || text.includes("无法说话") ||
-                    text.includes("لا أستطيع التحدث")
+                    text.includes("não posso ouvir") || text.includes("nao posso ouvir") ||
+                    text.includes("can't speak") || text.includes("cannot speak") || text.includes("can\u2019t speak") ||
+                    text.includes("can't listen") || text.includes("cannot listen") || text.includes("can\u2019t listen") ||
+                    text.includes("no puedo hablar") || text.includes("no puedo escuchar") ||
+                    text.includes("ne peux pas parler") || text.includes("ne peux pas écouter") ||
+                    text.includes("nicht sprechen") || text.includes("nicht hören") ||
+                    text.includes("non posso parlare") || text.includes("non posso ascoltare") ||
+                    text.includes("не могу говорить") || text.includes("не могу слушать") ||
+                    text.includes("无法说话") || text.includes("无法听") ||
+                    text.includes("لا أستطيع التحدث") || text.includes("لا أستطيع الاستماع")
                 ) {
                     return true;
                 }
-                const hasSpeakWord = text.includes("falar") || text.includes("speak") || text.includes("hablar") || text.includes("parler") || text.includes("sprechen") || text.includes("parlare");
-                const hasSkipContext = text.includes("não") || text.includes("nao") || text.includes("no") || text.includes("not") || text.includes("can't") || text.includes("cannot") || text.includes("can’t") || text.includes("ne ") || text.includes("non ") || text.includes("nicht") || text.includes("无法");
-                return hasSpeakWord && hasSkipContext;
+                const hasSpeakListenWord = text.includes("falar") || text.includes("ouvir") || text.includes("speak") || text.includes("listen") || text.includes("hablar") || text.includes("escuchar") || text.includes("parler") || text.includes("écouter") || text.includes("sprechen") || text.includes("hören") || text.includes("parlare") || text.includes("ascoltare");
+                const hasSkipContext = text.includes("não") || text.includes("nao") || text.includes("no") || text.includes("not") || text.includes("can't") || text.includes("cannot") || text.includes("can\u2019t") || text.includes("ne ") || text.includes("non ") || text.includes("nicht") || text.includes("无法");
+                return hasSpeakListenWord && hasSkipContext;
             });
         }
         if (skip_button) {
             const targetBtn = skip_button.closest("button, [role='button'], a") || skip_button;
-            window.log("[Duo Tools] Pulando exercício de fala (proativo):", targetBtn.textContent?.trim());
+            window.log("[Duo Tools] Pulando exercício de fala/escuta (proativo):", targetBtn.textContent?.trim());
+            targetBtn.removeAttribute('disabled');
             targetBtn.click();
+            const fiber = window.ru?.ReactFiber(targetBtn);
+            if (fiber?.memoizedProps?.onClick) {
+                try { fiber.memoizedProps.onClick(new MouseEvent('click', { bubbles: true })); } catch(e) {}
+            }
             return true;
         }
         return false;
     }
 
     skip_speak () {
-        let skip_button = document.querySelector("[data-test='player-skip'], [data-test='skip'], [data-test*='cant-speak'], [data-test*='player-skip']");
+        let skip_button = document.querySelector("[data-test='player-skip'], [data-test='skip'], [data-test*='cant-speak'], [data-test*='cant-listen'], [data-test*='player-skip']");
         if (!skip_button) {
             const candidates = Array.from(document.querySelectorAll("button, [role='button'], a, div[class*='button'], div[class*='Button']"));
             skip_button = candidates.find(b => {
                 const text = b.textContent?.trim().toLowerCase() || "";
                 if (!text || text.length > 50) return false;
 
-                // Ignora explicitamente botões de gravação/interativos como "Clique para falar", "Verificar", etc.
+                // Ignora explicitamente botões de gravação/interativos
                 if (
                     text.includes("clique") || text.includes("click") || 
                     text.includes("toque") || text.includes("tap") || 
@@ -254,19 +268,24 @@ export default class DuolingoChallenge {
                     text.includes("clicca") || text.includes("нажмите") ||
                     text.includes("verificar") || text.includes("check") ||
                     text.includes("continuar") || text.includes("continue") ||
-                    text === "falar" || text === "speak"
+                    text === "falar" || text === "speak" || text === "ouvir" || text === "listen"
                 ) {
                     return false;
                 }
 
-                // Frases exatas / diretas do botão de pular fala ("Não posso falar agora", "Can't speak now")
+                // Frases exatas / diretas do botão de pular fala/escuta
                 if (
                     text.includes("não posso falar") || text.includes("nao posso falar") ||
-                    text.includes("can't speak") || text.includes("cannot speak") || text.includes("can’t speak") ||
-                    text.includes("no puedo hablar") || text.includes("ne peux pas parler") ||
-                    text.includes("nicht sprechen") || text.includes("non posso parlare") ||
-                    text.includes("не могу говорить") || text.includes("无法说话") ||
-                    text.includes("لا أستطيع التحدث")
+                    text.includes("não posso ouvir") || text.includes("nao posso ouvir") ||
+                    text.includes("can't speak") || text.includes("cannot speak") || text.includes("can\u2019t speak") ||
+                    text.includes("can't listen") || text.includes("cannot listen") || text.includes("can\u2019t listen") ||
+                    text.includes("no puedo hablar") || text.includes("no puedo escuchar") ||
+                    text.includes("ne peux pas parler") || text.includes("ne peux pas écouter") ||
+                    text.includes("nicht sprechen") || text.includes("nicht hören") ||
+                    text.includes("non posso parlare") || text.includes("non posso ascoltare") ||
+                    text.includes("не могу говорить") || text.includes("не могу слушать") ||
+                    text.includes("无法说话") || text.includes("无法听") ||
+                    text.includes("لا أستطيع التحدث") || text.includes("لا أستطيع الاستماع")
                 ) {
                     return true;
                 }
@@ -281,17 +300,22 @@ export default class DuolingoChallenge {
                     return true;
                 }
 
-                // Expressões combinadas de falar + negação/pular
-                const hasSpeakWord = text.includes("falar") || text.includes("speak") || text.includes("hablar") || text.includes("parler") || text.includes("sprechen") || text.includes("parlare");
-                const hasSkipContext = text.includes("não") || text.includes("nao") || text.includes("no") || text.includes("not") || text.includes("can't") || text.includes("cannot") || text.includes("can’t") || text.includes("ne ") || text.includes("non ") || text.includes("nicht") || text.includes("agora") || text.includes("now") || text.includes("ahora") || text.includes("maintenant") || text.includes("ora") || text.includes("jetzt") || text.includes("无法");
+                // Expressões combinadas de falar/ouvir + negação/pular
+                const hasSpeakListenWord = text.includes("falar") || text.includes("ouvir") || text.includes("speak") || text.includes("listen") || text.includes("hablar") || text.includes("escuchar") || text.includes("parler") || text.includes("écouter") || text.includes("sprechen") || text.includes("hören") || text.includes("parlare") || text.includes("ascoltare");
+                const hasSkipContext = text.includes("não") || text.includes("nao") || text.includes("no") || text.includes("not") || text.includes("can't") || text.includes("cannot") || text.includes("can\u2019t") || text.includes("ne ") || text.includes("non ") || text.includes("nicht") || text.includes("agora") || text.includes("now") || text.includes("ahora") || text.includes("maintenant") || text.includes("ora") || text.includes("jetzt") || text.includes("无法");
 
-                return hasSpeakWord && hasSkipContext;
+                return hasSpeakListenWord && hasSkipContext;
             });
         }
         if (skip_button) {
             const targetBtn = skip_button.closest("button, [role='button'], a") || skip_button;
-            window.log("[Duo Tools] Pulando exercício de fala:", targetBtn.textContent?.trim());
+            window.log("[Duo Tools] Pulando exercício de fala/escuta:", targetBtn.textContent?.trim());
+            targetBtn.removeAttribute('disabled');
             targetBtn.click();
+            const fiber = window.ru?.ReactFiber(targetBtn);
+            if (fiber?.memoizedProps?.onClick) {
+                try { fiber.memoizedProps.onClick(new MouseEvent('click', { bubbles: true })); } catch(e) {}
+            }
             return true;
         }
         return false;
@@ -415,7 +439,7 @@ export default class DuolingoChallenge {
     async solve_type_complete_table () {
         const blank_inputs = document.querySelectorAll("input[type=text]");
         blank_inputs.forEach(input => {
-            const fiber = autolingo.ReactFiber(input);
+            const fiber = window.ru.ReactFiber(input);
             const answer_token = fiber?.return?.return?.return?.return?.pendingProps;
             const answer = answer_token?.fullText?.substring(answer_token?.damageStart);
             fiber?.pendingProps?.onChange({"target": {"value": answer}});

@@ -100,22 +100,19 @@ if (btnCafeWidget) {
 }
 
 function reloadDuolingoPage() {
-  window.parent?.postMessage({ type: 'RELOAD_PAGE' }, '*');
   try {
-    if (typeof chrome !== 'undefined' && chrome?.tabs && typeof chrome.tabs.query === 'function') {
-      chrome.tabs.query({ url: ['*://*.duolingo.com/*', '*://duolingo.com/*'] }, (tabs) => {
-        tabs?.forEach(tab => chrome.tabs.reload(tab.id, { bypassCache: true }));
+    if (typeof chrome !== 'undefined' && chrome?.runtime?.sendMessage) {
+      chrome.runtime.sendMessage({ action: 'reload_duolingo' }, () => {
+        if (chrome.runtime.lastError) {
+          window.parent?.postMessage({ type: 'RELOAD_PAGE' }, '*');
+        }
       });
-    } else if (typeof chrome !== 'undefined' && chrome?.runtime?.sendMessage) {
-      try {
-        chrome.runtime.sendMessage({ action: 'reload_duolingo' }).catch(() => {});
-      } catch (e) {
-        // Ignora erro quando contexto da extensão é revalidado
-      }
+      return;
     }
   } catch (err) {
     // Ignora erros ao tentar acessar APIs do chrome num contexto recarregado
   }
+  window.parent?.postMessage({ type: 'RELOAD_PAGE' }, '*');
 }
 
 const btnRefreshWidget = document.getElementById('btnRefreshWidget');
@@ -686,6 +683,7 @@ if (seqStopBtn) {
     chrome.runtime.sendMessage({ action: 'stop_auto_sequence' }).catch(() => {});
   });
 }
+
 
 // ─── Inicialização ────────────────────────────────────────────
 

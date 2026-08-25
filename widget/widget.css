@@ -371,6 +371,7 @@ body {
   cursor: pointer;
   font-family: inherit;
   transition: background 0.15s ease, border-color 0.15s ease;
+  margin-bottom: 8px;
 }
 .btn-cafe:hover {
   background: var(--gold-soft);
@@ -425,6 +426,31 @@ body {
 }
 .btn-refresh:active { transform: translateY(1px); }
 
+.btn-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  background: rgba(255, 75, 75, 0.10);
+  border: 1px solid rgba(255, 75, 75, 0.35);
+  color: #ff4b4b;
+  padding: 8px 0;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  margin-bottom: 8px;
+}
+.btn-error:hover {
+  background: rgba(255, 75, 75, 0.20);
+  border-color: #ff4b4b;
+  color: #ff7676;
+}
+.btn-error:active { transform: translateY(1px); }
+
 /* ── Assinatura ── */
 .made-by {
   font-size: 11px;
@@ -456,4 +482,13 @@ body {
 
 .github-icon:hover {
   color: #fff;
+}
+
+/* ── Utilitários ── */
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.hide-scrollbar {
+  -ms-overflow-style: none;  /* IE and Edge */
+  scrollbar-width: none;  /* Firefox */
 }

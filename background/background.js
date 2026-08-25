@@ -12,6 +12,37 @@ let jwtToken = null;
 let isXPFarmRunning = false;
 let xpFarmStopped = false;
 
+// ─── Sistema de Telemetria (buffer de erros) ─────────────────
+const MAX_ERROR_LOG = 1000;
+
+async function logError(context, error, extraData = {}, level = 'error') {
+  try {
+    const entry = {
+      timestamp: new Date().toISOString(),
+      level: level,
+      context: context,
+      message: String(error?.message || error || 'Unknown log message'),
+      stack: error?.stack ? error.stack.split('\n').slice(0, 3).join('\n') : undefined,
+      extensionVersion: chrome.runtime.getManifest().version,
+      extraData: extraData
+    };
+
+    const stored = await chrome.storage.local.get(['errorLog']);
+    const log = Array.isArray(stored.errorLog) ? stored.errorLog : [];
+    log.push(entry);
+    // Mantém apenas os últimos MAX_ERROR_LOG erros
+    while (log.length > MAX_ERROR_LOG) log.shift();
+    await chrome.storage.local.set({ errorLog: log });
+    console.warn(`[Duo Tools] Erro registrado (${context}):`, entry.message);
+  } catch (e) {
+    // Falha silenciosa — não queremos que o log de erros cause mais erros
+    console.warn('[Duo Tools] Falha ao registrar erro:', e);
+  }
+}
+
+// Handler de mensagem para exportar o log de erros (usado pelo popup/widget)
+// Registrado no listener principal abaixo
+
 // ─── JWT ─────────────────────────────────────────────
 
 // Carrega JWT salvo ao iniciar
@@ -211,6 +242,7 @@ async function runXPFarm(targetXP, enableBonus) {
   jwtToken = await getValidJWT(true);
   
   if (!jwtToken) {
+    logError('xp_farm', 'JWT não encontrado', { step: 'getValidJWT' });
     sendProgressUpdate('xp_error', { errorText: 'JWT não encontrado. Faça login no Duolingo na aba atual e tente novamente.' });
     isXPFarmRunning = false;
     return 0;
@@ -244,6 +276,7 @@ async function runXPFarm(targetXP, enableBonus) {
 
     if (!userResult || !userResult.ok) {
       const errorMsg = userResult?.error || `Falha ao buscar dados do usuário (${userResult?.status || 'desconhecido'})`;
+      logError('xp_farm', errorMsg, { step: 'fetchUser', status: userResult?.status });
       sendProgressUpdate('xp_error', { errorText: errorMsg });
       isXPFarmRunning = false;
       return 0;
@@ -293,6 +326,7 @@ async function runXPFarm(targetXP, enableBonus) {
 
         if (!sessionResult || !sessionResult.ok) {
           const errorMsg = sessionResult?.error || `Falha ao criar sessão (${sessionResult?.status || '?'}): ${sessionResult?.body?.substring(0, 200) || 'sem resposta'}`;
+          logError('xp_farm', errorMsg, { step: 'POST_session', status: sessionResult?.status });
           sendProgressUpdate('xp_error', { errorText: errorMsg });
           isXPFarmRunning = false;
           return xp;
@@ -333,6 +367,7 @@ async function runXPFarm(targetXP, enableBonus) {
 
         if (!putResult || !putResult.ok) {
           const errorMsg = putResult?.error || `Falha ao atualizar sessão (${putResult?.status || '?'}): ${putResult?.body?.substring(0, 200) || 'sem resposta'}`;
+          logError('xp_farm', errorMsg, { step: 'PUT_session', status: putResult?.status });
           sendProgressUpdate('xp_error', { errorText: errorMsg });
           isXPFarmRunning = false;
           return xp;
@@ -355,6 +390,7 @@ async function runXPFarm(targetXP, enableBonus) {
         await new Promise(r => setTimeout(r, 1000));
 
       } catch (err) {
+        logError('xp_farm', err, { step: 'session_loop', lesson: `${i + 1}/${LESSONS}` });
         sendProgressUpdate('xp_error', { errorText: `Exceção na sessão: ${err.message}` });
         isXPFarmRunning = false;
         return xp;
@@ -510,10 +546,47 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.action === 'reload_duolingo') {
-    chrome.tabs.query({ url: ['*://*.duolingo.com/*', '*://duolingo.com/*'] }, (tabs) => {
-      tabs?.forEach(tab => chrome.tabs.reload(tab.id, { bypassCache: true }));
-    });
+    const tabId = sender?.tab?.id;
+    if (tabId) {
+      chrome.tabs.reload(tabId, { bypassCache: true });
+    } else {
+      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+        if (tabs && tabs.length > 0) {
+          chrome.tabs.reload(tabs[0].id, { bypassCache: true });
+        } else {
+          chrome.tabs.query({ url: ['*://*.duolingo.com/*', '*://duolingo.com/*'] }, (duoTabs) => {
+            duoTabs?.forEach(tab => chrome.tabs.reload(tab.id, { bypassCache: true }));
+          });
+        }
+      });
+    }
     sendResponse({ status: 'reloading' });
+    return true;
+  }
+
+  // ── Exportar log de erros (usado pelo popup/widget)
+  if (message.action === 'get_error_log') {
+    chrome.storage.local.get(['errorLog'], (result) => {
+      sendResponse({
+        errorLog: result.errorLog || [],
+        extensionVersion: chrome.runtime.getManifest().version
+      });
+    });
+    return true;
+  }
+
+  // ── Receber logs de erro do frontend (content-script / injected)
+  if (message.action === 'log_error') {
+    logError(message.context || 'frontend', message.error, message.extraData, message.level || 'error');
+    sendResponse({ ok: true });
+    return true;
+  }
+
+  // ── Limpar log de erros
+  if (message.action === 'clear_error_log') {
+    chrome.storage.local.set({ errorLog: [] }, () => {
+      sendResponse({ ok: true });
+    });
     return true;
   }
 
