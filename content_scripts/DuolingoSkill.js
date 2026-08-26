@@ -53,7 +53,8 @@ export default class DuolingoSkill {
                 } catch(e) { window.log("[Duo Tools] Erro ignorado ao clicar start (Titã):", e); }
                 setTimeout(() => {
                     const startConfirm = document.querySelector('[data-test="legendary-start-button"], [data-test="start-button"]') || 
-                                         Array.from(document.querySelectorAll('button')).find(b => {
+                                         Array.from(document.querySelectorAll('button, a[href]')).find(b => {
+                                             if (b.closest('nav') || b.closest('[data-test="left-sidebar"]') || b.getAttribute('data-test')?.endsWith('-nav')) return false;
                                              const txt = b.textContent?.trim().toLowerCase() || "";
                                              return txt === "iniciar" || txt === "start" || txt.includes("começar") || txt.includes("praticar");
                                          });
@@ -70,8 +71,9 @@ export default class DuolingoSkill {
                          || document.querySelector('[data-test="radio-button"]')
                          || document.querySelector('[data-test="story-review-button"]') 
                          || document.querySelector('[data-test="practice-node-button"]') 
-                         || document.querySelector(start_button_selector)
-                         || Array.from(document.querySelectorAll('button')).find(b => {
+                         || (start_button_selector ? document.querySelector(start_button_selector) : null)
+                         || Array.from(document.querySelectorAll('button, a[href]')).find(b => {
+                               if (b.closest('nav') || b.closest('[data-test="left-sidebar"]') || b.getAttribute('data-test')?.endsWith('-nav')) return false;
                                const txt = b.textContent?.trim().toLowerCase() || "";
                                return txt === "iniciar" || txt === "start" || txt.includes("começar") || txt.includes("praticar") || txt.includes("ouvir") || txt.includes("listen") || txt.includes("ler") || txt.includes("read");
                            });

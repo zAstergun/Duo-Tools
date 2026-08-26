@@ -643,8 +643,8 @@ if (seqStartBtn) {
     const target = finishSection ? 999 : (rawVal >= 1 ? rawVal : 3);
     const legendary = !!seqLegendaryToggle?.checked;
 
-    if (!finishSection) chrome.storage.sync.set({ seqDesired: target }).catch(() => {});
-    chrome.storage.sync.set({ seqFinishSection: finishSection, seqLegendary: legendary }).catch(() => {});
+    try { if (!finishSection) chrome.storage.sync.set({ seqDesired: target }).catch(() => {}); } catch(e) {}
+    try { chrome.storage.sync.set({ seqFinishSection: finishSection, seqLegendary: legendary }).catch(() => {}); } catch(e) {}
     try {
       await chrome.storage.local.set({
         autoSeqConfig: { enabled: true, target, legendary, finishSection },
@@ -659,7 +659,7 @@ if (seqStartBtn) {
     setSeqStatus(finishSection ? "⚡ Buscando até o fim da seção..." : "⚡ Buscando próxima lição...", "", finishSection ? "seq_stat_searching_section" : "seq_stat_searching", []);
 
     window.parent?.postMessage({ type: 'START_AUTO_SEQUENCE', target, legendary, finishSection }, '*');
-    chrome.runtime.sendMessage({ action: 'start_auto_sequence', target, legendary, finishSection }).catch(() => {});
+    try { chrome.runtime.sendMessage({ action: 'start_auto_sequence', target, legendary, finishSection }).catch(() => {}); } catch(e) {}
   });
 }
 
@@ -680,7 +680,7 @@ if (seqStopBtn) {
     setSeqRunningUI(false);
     setSeqStatus("🛑 Sequência parada pelo usuário.", "", "seq_stat_stopped", []);
     window.parent?.postMessage({ type: 'STOP_AUTO_SEQUENCE' }, '*');
-    chrome.runtime.sendMessage({ action: 'stop_auto_sequence' }).catch(() => {});
+    try { chrome.runtime.sendMessage({ action: 'stop_auto_sequence' }).catch(() => {}); } catch(e) {}
   });
 }
 

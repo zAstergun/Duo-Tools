@@ -354,7 +354,7 @@ const inject_skill_buttons = () => {
                             start_autolingo_skill.className = "start-skill-btn";
                             start_autolingo_skill.onclick = () => {
                                 let ds = new DuolingoSkill(skill_node, lessonType);
-                                ds.start('[data-test*="skill-path-state"]', false);
+                                ds.start(null, false);
                             };
                             let start_autolingo_tooltip_text = document.createElement("SPAN");
                             start_autolingo_tooltip_text.innerHTML = `Completar <strong>${skill_metadata.type}</strong> com Duo Tools.`;
@@ -706,7 +706,7 @@ function scheduleNextLessonInSequence() {
                 isLegendaryAttempt = true;
             } else {
                 targetLesson = validNodes.find(item => item.meta.state !== "legendary" && item.meta.state !== "locked" && item.meta.state !== "passed" && item.meta.state !== "gold" && item.meta.state !== "completed");
-                isLegendaryAttempt = true;
+                isLegendaryAttempt = false;
                 if (!targetLesson) {
                     if (checkTitanComplete(validNodes)) {
                         window.log("[Duo Tools] Todos os nós da seção já são Titã/Lendário!");
@@ -748,7 +748,7 @@ function scheduleNextLessonInSequence() {
         if (isLegendaryAttempt) {
             ds.start('[data-test="legendary-node-button"]', true);
         } else {
-            ds.start('[data-test*="skill-path-state"]', false);
+            ds.start(null, false);
         }
     }, 1000);
 }

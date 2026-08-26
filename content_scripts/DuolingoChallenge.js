@@ -359,7 +359,7 @@ export default class DuolingoChallenge {
         // Verifica se há tokens de tap disponíveis no DOM.
         // O estado do toggle pode estar desatualizado vindo de um exercício anterior,
         // por isso usamos a presença real dos tokens como fonte de verdade.
-        const tap_token_nodes = document.querySelectorAll("[data-test='challenge-tap-token-text']");
+        const tap_token_nodes = document.querySelectorAll("[data-test='challenge-tap-token-text'], [data-test='challenge-tap-token']");
         const hasTapTokens = tap_token_nodes.length > 0;
 
         if (!hasTapTokens) {
@@ -375,7 +375,7 @@ export default class DuolingoChallenge {
                 await executeWithDelay((token) => {
                     let tokenNorm = normalize(token);
                     let root = document.querySelector('[data-test="word-bank"]') || document;
-                    let available_nodes = Array.from(root.querySelectorAll("[data-test='challenge-tap-token-text']"));
+                    let available_nodes = Array.from(root.querySelectorAll("[data-test='challenge-tap-token-text'], [data-test='challenge-tap-token']"));
                     let found = available_nodes.find(node => {
                         const btn = node.closest('button, [role="button"]');
                         if (btn && (btn.disabled || btn.getAttribute('aria-disabled') === 'true')) return false;
@@ -398,7 +398,7 @@ export default class DuolingoChallenge {
     };
 
     async solve_listen_tap () {
-        const tap_token_nodes = document.querySelectorAll("[data-test='challenge-tap-token-text']");
+        const tap_token_nodes = document.querySelectorAll("[data-test='challenge-tap-token-text'], [data-test='challenge-tap-token']");
         const hasTapTokens = tap_token_nodes.length > 0;
 
         // Função auxiliar para normalizar texto (remove maiúsculas e pontuação)
@@ -407,7 +407,7 @@ export default class DuolingoChallenge {
         if (hasTapTokens) {
             if (autolingo.challenge_node.correctIndices) {
                 await autolingo.choose_indices(
-                    "[data-test='challenge-tap-token-text']",
+                    "[data-test='challenge-tap-token-text'], [data-test='challenge-tap-token']",
                     autolingo.challenge_node.correctIndices,
                     document.querySelector('[data-test="word-bank"]')
                 );
@@ -416,7 +416,7 @@ export default class DuolingoChallenge {
                 await executeWithDelay((token) => {
                     let tokenNorm = normalize(token);
                     let root = document.querySelector('[data-test="word-bank"]') || document;
-                    let available_nodes = Array.from(root.querySelectorAll("[data-test='challenge-tap-token-text']"));
+                    let available_nodes = Array.from(root.querySelectorAll("[data-test='challenge-tap-token-text'], [data-test='challenge-tap-token']"));
                     let found = available_nodes.find(node => {
                         const btn = node.closest('button, [role="button"]');
                         if (btn && (btn.disabled || btn.getAttribute('aria-disabled') === 'true')) return false;
@@ -457,7 +457,7 @@ export default class DuolingoChallenge {
             });
         });
         await executeWithDelay(answer => {
-            let available_nodes = Array.from(document.querySelectorAll("[data-test='challenge-tap-token-text']"));
+            let available_nodes = Array.from(document.querySelectorAll("[data-test='challenge-tap-token-text'], [data-test='challenge-tap-token']"));
             let found = available_nodes.find(node => {
                 const btn = node.closest('button, [role="button"]');
                 if (btn && (btn.disabled || btn.getAttribute('aria-disabled') === 'true')) return false;
@@ -488,7 +488,7 @@ export default class DuolingoChallenge {
             });
         });
         await executeWithDelay(answer => {
-            let available_nodes = Array.from(document.querySelectorAll("[data-test='challenge-tap-token-text']"));
+            let available_nodes = Array.from(document.querySelectorAll("[data-test='challenge-tap-token-text'], [data-test='challenge-tap-token']"));
             let found = available_nodes.find(node => {
                 const btn = node.closest('button, [role="button"]');
                 if (btn && (btn.disabled || btn.getAttribute('aria-disabled') === 'true')) return false;
@@ -502,7 +502,7 @@ export default class DuolingoChallenge {
         let pairs = autolingo.challenge_node.pairs;
         await executeWithDelay(pair => {
             const getBtn = (text) => {
-                return Array.from(document.querySelectorAll("[data-test='challenge-tap-token-text']"))
+                return Array.from(document.querySelectorAll("[data-test='challenge-tap-token-text'], [data-test='challenge-tap-token']"))
                     .find(el => {
                         const btn = el.closest('button, [role="button"]');
                         if (btn && (btn.disabled || btn.getAttribute('aria-disabled') === 'true')) return false;
@@ -586,7 +586,7 @@ export default class DuolingoChallenge {
             };
         });
         await executeWithDelay(answer => {
-            let available_nodes = Array.from(document.querySelectorAll("[data-test='challenge-tap-token-text']"));
+            let available_nodes = Array.from(document.querySelectorAll("[data-test='challenge-tap-token-text'], [data-test='challenge-tap-token']"));
             let found = available_nodes.find(node => {
                 const btn = node.closest('button, [role="button"]');
                 if (btn && (btn.disabled || btn.getAttribute('aria-disabled') === 'true')) return false;
@@ -597,11 +597,48 @@ export default class DuolingoChallenge {
     }
 
     async solve_tap_compelete () {
-        await autolingo.choose_indices(
-            "[data-test='challenge-tap-token-text']",
-            autolingo.challenge_node.correctIndices,
-            document.querySelector('[data-test="word-bank"]')
-        );
+        const wordBank = document.querySelector('[data-test="word-bank"]');
+        const indices = autolingo.challenge_node.correctIndices;
+        const singleIndex = autolingo.challenge_node.correctIndex;
+
+        if (indices && indices.length > 0) {
+            // Caso padrão: correctIndices disponível
+            await autolingo.choose_indices(
+                "[data-test='challenge-tap-token-text'], [data-test='challenge-tap-token']",
+                indices,
+                wordBank
+            );
+        } else if (singleIndex !== undefined && singleIndex !== null) {
+            // Fallback: exercício de seleção única disfarçado de tapComplete
+            // Tenta primeiro nos choice-cards, depois nos tap-tokens
+            const choiceCards = document.querySelectorAll("[data-test*='challenge-choice']");
+            if (choiceCards.length > 0) {
+                autolingo.choose_index("[data-test*='challenge-choice']", singleIndex);
+            } else {
+                autolingo.choose_index("[data-test='challenge-tap-token-text'], [data-test='challenge-tap-token']", singleIndex, wordBank);
+            }
+        } else {
+            // Último fallback: tenta correctTokens por texto
+            const correctTokens = autolingo.challenge_node.correctTokens;
+            if (correctTokens && correctTokens.length > 0) {
+                const normalize = (text) => text.toLowerCase().replace(/[.,?!;:'""\u201C\u201D]/g, '').trim();
+                const root = wordBank || document;
+                await executeWithDelay((token) => {
+                    let tokenNorm = normalize(token);
+                    let available_nodes = Array.from(root.querySelectorAll("[data-test='challenge-tap-token-text'], [data-test='challenge-tap-token']"));
+                    let found = available_nodes.find(node => {
+                        const btn = node.closest('button, [role="button"]');
+                        if (btn && (btn.disabled || btn.getAttribute('aria-disabled') === 'true')) return false;
+                        return normalize(node.childNodes[0]?.textContent || node.textContent) === tokenNorm;
+                    });
+                    if (found) {
+                        found.closest('button, [role="button"], div')?.click();
+                    }
+                }, correctTokens, window.solver_delay);
+            } else {
+                window.log("[Duo Tools] tapComplete: nenhum dado de resolução encontrado (correctIndices, correctIndex, correctTokens)");
+            }
+        }
     }
 
     async solve_pattern_or_generic() {
@@ -623,7 +660,7 @@ export default class DuolingoChallenge {
             const selectors = [
                 "[data-test='challenge-choice-card']",
                 "[data-test='challenge-choice']",
-                "[data-test='challenge-tap-token-text']",
+                "[data-test='challenge-tap-token-text'], [data-test='challenge-tap-token']",
                 "[data-test='challenge-judge-text']",
                 "[role='radio']",
                 "button[data-test*='choice']"
