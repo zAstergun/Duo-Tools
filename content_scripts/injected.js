@@ -5,11 +5,24 @@
 // Este arquivo roda no MUNDO DA PÁGINA (injetado como <script type="module">
 // pelo content-script.js), por isso tem acesso aos internals do React do Duolingo.
 
+// ─── Guard de injeção única ─────────────────────────────────
+// Impede que múltiplas instâncias do injected.js rodem concorrentemente
+// (pode acontecer em navegações SPA rápidas ou reinjeção pelo content-script).
+if (window.__DUO_TOOLS_INJECTED__) {
+    console.log("[Duo Tools] injected.js já carregado, ignorando reinjeção.");
+    // Módulo ES não pode usar early-return no top-level, mas podemos
+    // impedir a execução do restante do código com um throw controlado.
+    throw new Error('[Duo Tools] Reinjeção impedida (normal)');
+}
+window.__DUO_TOOLS_INJECTED__ = true;
+
 import ReactUtils from "./ReactUtils.js"
 import DuolingoSkill from "./DuolingoSkill.js"
 import DuolingoChallenge from "./DuolingoChallenge.js"
 
 const DEBUG = false;
+
+const NON_LESSON_TYPES = ["chest", "checkpoint", "unit_review", "section_review", "trophy", "review"];
 
 window.ru = new ReactUtils();
 
@@ -35,6 +48,22 @@ if (DEBUG) {
 window.logError = (context, msg, stack, level = 'error') => {
     const event = document.createEvent('CustomEvent');
     event.initCustomEvent('duo_tools_log_error', true, true, { data: { context, msg, stack, level } });
+    document.dispatchEvent(event);
+};
+
+// ─── Telemetria Diagnóstica Estruturada ──────────────────────
+// Envia logs ricos com metadados estruturados em extraData para o buffer de telemetria.
+// Uso: window.logDiagnostic('solver_challenge', 'Resolvendo translate', { challengeType: 'translate', ... })
+window.logDiagnostic = (context, msg, extraData = {}, level = 'info') => {
+    const event = document.createEvent('CustomEvent');
+    event.initCustomEvent('duo_tools_log_error', true, true, {
+        data: {
+            context,
+            msg: String(msg),
+            level,
+            extraData: typeof extraData === 'object' ? extraData : {}
+        }
+    });
     document.dispatchEvent(event);
 };
 
@@ -293,7 +322,7 @@ const inject_skill_buttons = () => {
                     // Exibe exatamente UM botão: se já foi concluído, exibe o lendário; senão, exibe o normal.
                     const shouldShowStartButton = unlocked && !isPassed;
                     const shouldShowLegendaryButton = unlocked && isPassed;
-                    const desiredButtonState = !unlocked || skill_metadata.type === "chest"
+                    const desiredButtonState = !unlocked || NON_LESSON_TYPES.includes(skill_metadata.type)
                         ? "hidden"
                         : `${shouldShowStartButton ? "start" : ""}${shouldShowLegendaryButton ? "legendary" : ""}`;
                     const existingContainer = skill_node.querySelector(".skill-btn-container");
@@ -309,7 +338,7 @@ const inject_skill_buttons = () => {
 
                     existingContainer?.remove();
 
-                    if (unlocked && skill_metadata.type !== "chest") {
+                    if (unlocked && !NON_LESSON_TYPES.includes(skill_metadata.type)) {
                         let autolingo_skill_container = document.createElement("DIV");
                         autolingo_skill_container.className = "skill-btn-container";
                         autolingo_skill_container.dataset.buttonState = desiredButtonState;
@@ -430,10 +459,10 @@ const set_hotkeys = () => {
 // Dispensa automaticamente modais "Não posso falar/ouvir" que aparecem
 // ANTES do solver iniciar, independente do ciclo de resolução.
 const SPEECH_LISTEN_SELECTORS = [
-    '[data-test="player-skip"]',
     '[data-test*="cant-speak"]',
     '[data-test*="cant-listen"]',
-    'button[data-test*="skip"]'
+    '[data-test="player-skip-speak"]',
+    '[data-test="player-skip-listen"]'
 ];
 
 const SPEECH_LISTEN_TEXTS = [
@@ -564,22 +593,28 @@ document.addEventListener("set_delay", (e) => {
     window.log("[Duo Tools] Delay atualizado:", window.solver_delay);
 });
 
+let _stopSolverDebounceTimer = null;
 document.addEventListener("stop_solve_skip_challenge", () => {
-    if (window.autolingo) {
-        if (window.autolingo.click_next_interval) {
-            clearInterval(window.autolingo.click_next_interval);
-            window.autolingo.click_next_interval = null;
+    // Debounce para evitar cancelamentos repetidos em rajada (transições rápidas de tela)
+    if (_stopSolverDebounceTimer) clearTimeout(_stopSolverDebounceTimer);
+    _stopSolverDebounceTimer = setTimeout(() => {
+        _stopSolverDebounceTimer = null;
+        if (window.autolingo) {
+            if (window.autolingo.click_next_interval) {
+                clearInterval(window.autolingo.click_next_interval);
+                window.autolingo.click_next_interval = null;
+            }
+            window.autolingo.click_next_count = 0;
+            window.autolingo.active_click_next = false;
+            window.autolingo.solving = false;
+            window.log("[Duo Tools] Solver loop cancelado internamente.");
         }
-        window.autolingo.click_next_count = 0;
-        window.autolingo.active_click_next = false;
-        window.autolingo.solving = false;
-        window.log("[Duo Tools] Solver loop cancelado internamente.");
-    }
-    if (window.ds) {
-        window.ds.end();
-        window.ds = null;
-        window.log("[Duo Tools] Robô do skill path cancelado.");
-    }
+        if (window.ds) {
+            window.ds.end();
+            window.ds = null;
+            window.log("[Duo Tools] Robô do skill path cancelado.");
+        }
+    }, 300);
 });
 
 // ─── Sequência Automática (Auto Sequence) ────────────────────
@@ -614,7 +649,21 @@ function scheduleNextLessonInSequence() {
         clearInterval(findNextInterval);
 
         // 3. Selecionar todos os nós destravados na seção atual (exceto baús)
-        const unitElements = Array.from(targetNode.querySelectorAll('[data-test*="skill-path-unit"]'));
+        const allPathChildren = Array.from(targetNode.children);
+        let unitElements = [];
+        for (let child of allPathChildren) {
+            const h2 = child.querySelector('h2');
+            // Se encontrarmos um divisor de nova seção (ex: "Seção 7" ou "Section 7")
+            if (h2 && (h2.innerText.includes('Seção') || h2.innerText.includes('Section')) && /\d+/.test(h2.innerText)) {
+                // Se já coletamos alguma unidade da seção atual, paramos por aqui para não invadir a próxima seção.
+                if (unitElements.length > 0) {
+                    break;
+                }
+            }
+            if (child.tagName === 'SECTION' && child.getAttribute('data-test')?.includes('skill-path-unit')) {
+                unitElements.push(child);
+            }
+        }
         let validNodes = [];
         
         unitElements.forEach(unit => {
@@ -623,7 +672,7 @@ function scheduleNextLessonInSequence() {
                 const skill_metadata = getSkillMetadata(skill_node);
                 if (!skill_metadata) return;
                 const unlocked = skill_metadata.state !== "locked";
-                if (unlocked && skill_metadata.type !== "chest") {
+                if (unlocked && !NON_LESSON_TYPES.includes(skill_metadata.type)) {
                     validNodes.push({ node: skill_node, meta: skill_metadata });
                 }
             });
@@ -635,10 +684,8 @@ function scheduleNextLessonInSequence() {
             return;
         }
 
-        // Helper: verifica se TODOS os nós elegíveis já estão com Titã completo
         function checkTitanComplete(nodes) {
             return nodes.every(item => {
-                // Nós de áudio não têm Titã, então não devem bloquear a conclusão da seção
                 if (getNodeLessonType(item.meta.type) === "audio") return true;
                 return item.meta.state === "legendary" || item.meta.state === "locked";
             });
@@ -650,8 +697,6 @@ function scheduleNextLessonInSequence() {
         let isLegendaryAttempt = false;
 
         if (preferLegendary) {
-            // Primeiro tenta lições elegíveis para Titã: DEVEM ser "passed"/"gold"/"completed" mas NÃO "legendary"
-            // E não podem ser do tipo "audio", pois exercícios de escuta não têm Titã
             targetLesson = validNodes.find(item =>
                 getNodeLessonType(item.meta.type) !== "audio"
                 && (item.meta.state === "passed" || item.meta.state === "gold" || item.meta.state === "completed")
@@ -660,23 +705,20 @@ function scheduleNextLessonInSequence() {
             if (targetLesson) {
                 isLegendaryAttempt = true;
             } else {
-                // Fallback: faz lições normais ainda não concluídas (para destravar Titã depois)
                 targetLesson = validNodes.find(item => item.meta.state !== "legendary" && item.meta.state !== "locked" && item.meta.state !== "passed" && item.meta.state !== "gold" && item.meta.state !== "completed");
-                isLegendaryAttempt = false;
+                isLegendaryAttempt = true;
                 if (!targetLesson) {
-                    // Verifica se todos já completaram Titã
                     if (checkTitanComplete(validNodes)) {
                         window.log("[Duo Tools] Todos os nós da seção já são Titã/Lendário!");
                         window.auto_seq_config.enabled = false;
                         updateAutoSeqState({ isRunning: false, completed: true, statusText: "🏆 Toda a seção já é Titã!", statusKey: "seq_stat_section_finished", statusArgs: [], statusType: "success" });
                         return;
                     }
-                    // Há nós mas nenhum elegível — pode ser um nó desconhecido
-                    targetLesson = validNodes.find(item => item.meta.state !== "locked" && item.meta.state !== "legendary");
+                    targetLesson = validNodes.find(item => getNodeLessonType(item.meta.type) !== "audio" && item.meta.state !== "locked" && item.meta.state !== "legendary");
                 }
             }
         } else {
-            targetLesson = validNodes.find(item => item.meta.state !== "passed" && item.meta.state !== "legendary" && item.meta.state !== "gold" && item.meta.state !== "completed" && item.meta.state !== "locked");
+            targetLesson = validNodes.find(item => getNodeLessonType(item.meta.type) !== "audio" && item.meta.state !== "passed" && item.meta.state !== "legendary" && item.meta.state !== "gold" && item.meta.state !== "completed" && item.meta.state !== "locked");
         }
 
         // 5. Parar se alcançou a última lição possível da seção atual
@@ -711,7 +753,16 @@ function scheduleNextLessonInSequence() {
     }, 1000);
 }
 
+let _lastAutoSeqStart = 0;
 document.addEventListener("start_auto_sequence", (e) => {
+    // Debounce: ignora disparos duplicados dentro de 500ms
+    const now = Date.now();
+    if (now - _lastAutoSeqStart < 500) {
+        window.log("[Duo Tools] start_auto_sequence ignorado (debounce, duplicata em <500ms)");
+        return;
+    }
+    _lastAutoSeqStart = now;
+
     const data = e.detail?.data || {};
     const finishSection = !!data.finishSection;
     const target = finishSection ? 999 : parseInt(data.target || window.auto_seq_config.target || 3, 10);

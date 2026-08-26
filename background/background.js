@@ -324,6 +324,37 @@ async function runXPFarm(targetXP, enableBonus) {
           }
         }
 
+        // Retry com backoff exponencial para 403 (rate-limit ou bloqueio temporário)
+        if (sessionResult && sessionResult.status === 403) {
+          const MAX_403_RETRIES = 3;
+          for (let attempt = 1; attempt <= MAX_403_RETRIES; attempt++) {
+            if (xpFarmStopped) break;
+            const backoffMs = Math.pow(3, attempt) * 1000; // 3s, 9s, 27s
+            console.log(`[Duo Tools] 403 no POST session — aguardando ${backoffMs / 1000}s antes do retry ${attempt}/${MAX_403_RETRIES}...`);
+            sendProgressUpdate('xp_progress', {
+              completed: i,
+              total: LESSONS,
+              currentXP: xp,
+              targetXP: targetXP,
+              retryInfo: `Aguardando ${backoffMs / 1000}s (retry ${attempt}/${MAX_403_RETRIES})...`
+            });
+            await new Promise(r => setTimeout(r, backoffMs));
+
+            // Renova JWT antes de cada retry
+            const freshJwt = await getValidJWT(true);
+            if (freshJwt) {
+              headers['Authorization'] = `Bearer ${freshJwt}`;
+            }
+
+            sessionResult = await duolingoFetchViaContentScript(
+              'https://www.duolingo.com/2017-06-30/sessions',
+              'POST', headers, sessionBody
+            );
+
+            if (!sessionResult || sessionResult.status !== 403) break;
+          }
+        }
+
         if (!sessionResult || !sessionResult.ok) {
           const errorMsg = sessionResult?.error || `Falha ao criar sessão (${sessionResult?.status || '?'}): ${sessionResult?.body?.substring(0, 200) || 'sem resposta'}`;
           logError('xp_farm', errorMsg, { step: 'POST_session', status: sessionResult?.status });
@@ -362,6 +393,29 @@ async function runXPFarm(targetXP, enableBonus) {
               `https://www.duolingo.com/2017-06-30/sessions/${session.id}`,
               'PUT', headers, putBody
             );
+          }
+        }
+
+        // Retry com backoff exponencial para 403 (rate-limit ou bloqueio temporário)
+        if (putResult && putResult.status === 403) {
+          const MAX_403_RETRIES = 3;
+          for (let attempt = 1; attempt <= MAX_403_RETRIES; attempt++) {
+            if (xpFarmStopped) break;
+            const backoffMs = Math.pow(3, attempt) * 1000;
+            console.log(`[Duo Tools] 403 no PUT session — aguardando ${backoffMs / 1000}s antes do retry ${attempt}/${MAX_403_RETRIES}...`);
+            await new Promise(r => setTimeout(r, backoffMs));
+
+            const freshJwt = await getValidJWT(true);
+            if (freshJwt) {
+              headers['Authorization'] = `Bearer ${freshJwt}`;
+            }
+
+            putResult = await duolingoFetchViaContentScript(
+              `https://www.duolingo.com/2017-06-30/sessions/${session.id}`,
+              'PUT', headers, putBody
+            );
+
+            if (!putResult || putResult.status !== 403) break;
           }
         }
 

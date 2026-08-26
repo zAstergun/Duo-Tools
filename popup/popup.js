@@ -105,12 +105,52 @@ if (btnReportError && reportContainer) {
       const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
       const currentUrl = tabs?.[0]?.url || 'N/A';
 
+      const errorLog = response?.errorLog || [];
+
+      // Gera resumo diagnóstico para facilitar a análise
+      const diagnosticSummary = {
+        totalEntries: errorLog.length,
+        errorCount: errorLog.filter(e => e.level === 'error').length,
+        warnCount: errorLog.filter(e => e.level === 'warn').length,
+        infoCount: errorLog.filter(e => e.level === 'info').length,
+        blameEvents: errorLog.filter(e => e.context === 'solver_blame_feedback').length,
+        fiberFailures: errorLog.filter(e => e.context === 'solver_fiber' && e.level === 'error').length,
+        solverErrors: errorLog.filter(e => e.context?.startsWith('solver_') && e.level === 'error').length,
+        heartsDetected: errorLog.filter(e => e.context === 'solver_hearts').length,
+        contextBreakdown: {}
+      };
+
+      // Agrupa entradas por contexto
+      errorLog.forEach(e => {
+        const ctx = e.context || 'unknown';
+        if (!diagnosticSummary.contextBreakdown[ctx]) {
+          diagnosticSummary.contextBreakdown[ctx] = { count: 0, errors: 0, warns: 0 };
+        }
+        diagnosticSummary.contextBreakdown[ctx].count++;
+        if (e.level === 'error') diagnosticSummary.contextBreakdown[ctx].errors++;
+        if (e.level === 'warn') diagnosticSummary.contextBreakdown[ctx].warns++;
+      });
+
+      // Extrai últimas ações do solver (últimos 20 logs de contexto solver_*)
+      const recentSolverActions = errorLog
+        .filter(e => e.context?.startsWith('solver_'))
+        .slice(-20)
+        .map(e => ({
+          time: e.timestamp,
+          level: e.level,
+          context: e.context,
+          message: e.message?.substring(0, 80),
+          extraData: e.extraData
+        }));
+
       const report = {
         extensionVersion: response?.extensionVersion || 'unknown',
         currentUrl: currentUrl,
         timestamp: new Date().toISOString(),
         userAgent: navigator.userAgent,
-        errors: response?.errorLog || []
+        diagnosticSummary,
+        recentSolverActions,
+        errors: errorLog
       };
 
       currentReportData = JSON.stringify(report, null, 2);
@@ -127,7 +167,7 @@ if (btnReportError && reportContainer) {
 
 if (btnCloseReport) {
   btnCloseReport.addEventListener('click', () => {
-    if (mainSettings) mainSettings.style.display = 'block';
+    if (mainSettings) mainSettings.style.display = 'flex';
     if (btnReportError) btnReportError.style.display = 'flex';
     if (reportContainer) reportContainer.style.display = 'none';
   });

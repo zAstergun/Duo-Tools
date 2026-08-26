@@ -88,17 +88,17 @@ export default class DuolingoSkill {
         if (this.type === "lesson" || this.type === "audio") {
             setTimeout(() => {
                 this.state_machine = setInterval(this.complete_challenge, window.solver_delay);
-            }, 1000);
+            }, 3500);
         } else if (this.type === "story") {
             setTimeout(() => {
                 this.solve_whole_story();
-            }, 1000);
+            }, 3500);
         } else {
             // Tipo desconhecido — trata como lição normal (mais seguro que ignorar)
             window.log?.(`[Duo Tools] tipo de lição não mapeado: ${this.type}. Tratando como lesson.`);
             setTimeout(() => {
                 this.state_machine = setInterval(this.complete_challenge, window.solver_delay);
-            }, 1000);
+            }, 3500);
         }
     }
 
@@ -113,9 +113,11 @@ export default class DuolingoSkill {
     solve_whole_story () {
         this.state_machine = setInterval(() => {
             // Se voltou para o mapa, a história terminou — para o intervalo
-            if (window.location.href.includes("duolingo.com/learn")) {
+            if (window.location.href.includes("duolingo.com/learn") && document.querySelector('[data-test="skill-path"]')) {
                 clearInterval(this.state_machine);
                 this.state_machine = null;
+                if (this.current_challenge) this.current_challenge.end();
+                if (window.autolingo) window.autolingo.end();
                 window.ds = null;
                 window.log("[Duo Tools] Voltou ao mapa (história concluída), parando autocompleter.");
                 return;
@@ -134,10 +136,12 @@ export default class DuolingoSkill {
             return; // não tenta resolver a mesma coisa duas vezes
         }
 
-        // Se voltou para a home page, a licão terminou — para o intervalo
-        if (window.location.href.includes("duolingo.com/learn")) {
+        // Se voltou para a home page e a trilha está visível, a licão terminou
+        if (window.location.href.includes("duolingo.com/learn") && document.querySelector('[data-test="skill-path"]')) {
             clearInterval(this.state_machine);
             this.state_machine = null;
+            if (this.current_challenge) this.current_challenge.end();
+            if (window.autolingo) window.autolingo.end();
             window.ds = null;
             window.log("[Duo Tools] Voltou ao mapa, parando autocompleter.");
             return;
@@ -149,16 +153,48 @@ export default class DuolingoSkill {
             return;
         }
 
-        // Tenta encontrar o status e agir de acordo
-        const status_node = document.getElementsByClassName("_3yE3H")[0];
+        // Tenta encontrar o status node com múltiplas estratégias (resiliência a mudanças de CSS)
+        let status_node = document.querySelector('[data-test="player-next"]')?.closest('[class*="_"]');
         if (!status_node) {
-            window.log("[Duo Tools] não encontrou o status node!");
+            status_node = document.querySelector('[data-test="challenge-header"]')?.closest('[class*="_"]');
+        }
+        if (!status_node) {
+            status_node = document.getElementsByClassName("_3yE3H")[0];
+        }
+        // Fallback: busca via React Fiber em elementos candidatos
+        if (!status_node) {
+            const candidates = Array.from(document.querySelectorAll('div, section')).slice(0, 60);
+            for (const el of candidates) {
+                try {
+                    const fiber = window.ru?.ReactFiber(el);
+                    if (fiber?.return?.return?.memoizedProps?.player?.status) {
+                        status_node = el;
+                        break;
+                    }
+                } catch (_) { /* ignora */ }
+            }
+        }
+        if (!status_node) {
+            // Só loga a cada 10 falhas para evitar poluir o log
+            this._statusNodeMissCount = (this._statusNodeMissCount || 0) + 1;
+            if (this._statusNodeMissCount <= 1 || this._statusNodeMissCount % 10 === 0) {
+                window.log(`[Duo Tools] não encontrou o status node! (${this._statusNodeMissCount}x)`);
+            }
             return;
         }
+        this._statusNodeMissCount = 0;
 
-        const status = window.ru.ReactFiber(status_node).return.return.memoizedProps.player.status;
+        let status;
+        try {
+            const fiber = window.ru.ReactFiber(status_node);
+            status = fiber?.return?.return?.memoizedProps?.player?.status
+                  || fiber?.return?.memoizedProps?.player?.status
+                  || fiber?.memoizedProps?.player?.status;
+        } catch (_) { /* ignora */ }
 
-        window.log(status)
+        if (!status) {
+            return;
+        }
         switch (status) {
             case "LOADING":
                 break;
@@ -183,19 +219,44 @@ export default class DuolingoSkill {
                     window.autolingo.solving = false;
                 }).catch(error => {
                     console.error(error);
+                    if (window.logDiagnostic) window.logDiagnostic('solver_guessing_error', '[Solver] Erro durante solve() no status GUESSING', { error: error?.message || String(error) }, 'error');
                 });
                 break;
             case "SHOWING":
                 break;
             case "BLAMING":
+                // Resposta errada — captura o feedback do Duolingo para diagnóstico
+                if (window.logDiagnostic) {
+                    // Tenta ler o texto de correção exibido pelo Duolingo
+                    const blameContainer = document.querySelector('[data-test="blame-incorrect"]')
+                                         || document.querySelector('[class*="blame"]')
+                                         || document.querySelector('[class*="incorrect"]');
+                    const correctionEl = document.querySelector('[class*="correct"]');
+                    const blameText = blameContainer?.textContent?.trim().substring(0, 100) || '';
+                    const correctionText = correctionEl?.textContent?.trim().substring(0, 100) || '';
+                    const challengeType = window.autolingo?.challenge_type || '';
+                    const challengeId = window.autolingo?.challenge_id || '';
+                    window.logDiagnostic('solver_blame_feedback', '[Solver] Duolingo rejeitou a resposta (BLAMING)', {
+                        challengeType,
+                        challengeId,
+                        blameText,
+                        correctionText,
+                        sourceLang: window.autolingo?.source_language,
+                        targetLang: window.autolingo?.target_language
+                    }, 'warn');
+                }
+                this.current_challenge = new DuolingoChallenge();
+                this.current_challenge.click_next();
                 break;
             case "GRADING":
                 break;
             case "SLIDING":
             case "PARTIAL_XP_DUO_SLIDING":
-                break;
             case "COACH_DUO_SLIDING":
             case "HARD_MODE_DUO_SLIDING":
+                // Animação de transição — avança para não ficar travado
+                this.current_challenge = new DuolingoChallenge();
+                this.current_challenge.click_next();
                 break;
             case "COACH_DUO_SPLASH":
             case "DOACH_DUO":
@@ -228,8 +289,44 @@ export default class DuolingoSkill {
                 });
                 break;
             default:
+                if (window.logDiagnostic) {
+                    window.logDiagnostic('solver_status', `[Solver] Status desconhecido: ${status}`, { status }, 'warn');
+                }
                 console.log("[Duo Tools] STATUS DESCONHECIDO: " + status);
                 break;
+        }
+
+        // Detecção de "Fim de Vidas" — modal de compra de vidas/hearts
+        const heartsModal = document.querySelector('[data-test="hearts-empty-state"]')
+                         || document.querySelector('[data-test="no-hearts"]')
+                         || document.querySelector('[class*="hearts-empty"]');
+        if (!heartsModal) {
+            // Fallback: busca por texto em botões que indiquem falta de vidas
+            const allButtons = Array.from(document.querySelectorAll('button, [role="button"]'));
+            const heartsBtn = allButtons.find(b => {
+                const text = b.textContent?.trim().toLowerCase() || '';
+                return text.includes('sem vidas') || text.includes('no hearts') || text.includes('get hearts')
+                    || text.includes('refill hearts') || text.includes('comprar vidas');
+            });
+            if (heartsBtn) {
+                if (window.logDiagnostic) {
+                    window.logDiagnostic('solver_hearts', '[Solver] Modal de fim de vidas detectado (via texto de botão)', {
+                        buttonText: heartsBtn.textContent?.trim().substring(0, 60)
+                    }, 'warn');
+                }
+                window.log("[Duo Tools] Fim de vidas detectado! Parando automação.");
+                clearInterval(this.state_machine);
+                this.state_machine = null;
+                window.ds = null;
+            }
+        } else {
+            if (window.logDiagnostic) {
+                window.logDiagnostic('solver_hearts', '[Solver] Modal de fim de vidas detectado (via seletor)', {}, 'warn');
+            }
+            window.log("[Duo Tools] Fim de vidas detectado! Parando automação.");
+            clearInterval(this.state_machine);
+            this.state_machine = null;
+            window.ds = null;
         }
     }
 }

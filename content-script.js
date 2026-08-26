@@ -181,12 +181,14 @@
   document.addEventListener('duo_tools_log_error', (e) => {
     if (!isExtensionContextValid()) return;
     const data = e.detail?.data || {};
+    // Preserva extraData estruturado do logDiagnostic + stack (se houver)
+    const mergedExtra = { ...(data.extraData || {}), ...(data.stack ? { stack: data.stack } : {}) };
     chrome.runtime.sendMessage({
       action: 'log_error',
       context: data.context || 'frontend',
       error: data.msg,
       level: data.level || 'error',
-      extraData: { stack: data.stack }
+      extraData: mergedExtra
     });
   });
 
