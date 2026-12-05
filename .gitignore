@@ -1,0 +1,28 @@
+# Playwright MCP (logs e snapshots de testes)
+.playwright-mcp/
+
+# Logs e arquivos temporários
+*.log
+*.tmp
+*.temp
+
+# Pacotes e builds da extensão
+*.zip
+*.crx
+*.pem
+dist/
+
+# Dependências (caso haja scripts auxiliares)
+node_modules/
+
+# Sistema operacional
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editores / IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~

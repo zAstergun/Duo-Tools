@@ -17,7 +17,10 @@
   'use strict';
 
   // ─── Estado ──────────────────────────────────────────────────
-  let superModeEnabled = false;  // controlado via postMessage do content-script
+  let superModeEnabled = false;
+  try {
+    superModeEnabled = localStorage.getItem('duo_tools_super_mode') === 'true';
+  } catch {}
   const CHUNK_RE = /(^|\/)(app|\d{3,5})[^/]*\.js(\?.*)?$/i;
   const processed = new Set();
   const executed = new Set();
@@ -35,7 +38,29 @@
 
     // Atualiza estado do Modo Super (vindo do content-script.js)
     if (d.source === 'duo-tools' && d.type === 'SETTINGS') {
-      superModeEnabled = !!d.settings.superModeEnabled;
+      const nextSuper = !!d.settings.superModeEnabled;
+      let prevStored = null;
+      try {
+        prevStored = localStorage.getItem('duo_tools_super_mode');
+        localStorage.setItem('duo_tools_super_mode', String(nextSuper));
+      } catch {}
+      superModeEnabled = nextSuper;
+      if (superModeEnabled) {
+        const appAlreadyLoaded = performance.getEntriesByType('resource').some(r => isAppUrl(r.name));
+        const appWasPatched = Array.from(executed).some(u => isAppUrl(u));
+        // Se app-*.js já carregou sem patch antes do cache existir, recarrega 1x para patchear desde o início
+        if (appAlreadyLoaded && prevStored !== 'true' && !appWasPatched) {
+          location.reload();
+          return;
+        }
+        if (appAlreadyLoaded) {
+          appReady = true;
+        }
+        if (document.readyState === 'loading') {
+          scan();
+        }
+        flushQueue();
+      }
       return;
     }
 
@@ -149,7 +174,14 @@
   }
 
   function flushQueue() {
-    if (!appReady) return;
+    if (!appReady) {
+      const appPendingInQueue = queue.some(u => isAppUrl(u) && !executed.has(u));
+      if (!appPendingInQueue && (document.readyState !== 'loading' || performance.getEntriesByType('resource').some(r => isAppUrl(r.name)))) {
+        appReady = true;
+      } else {
+        return;
+      }
+    }
     for (const url of queue) {
       if (executed.has(url)) continue;
       const code = codeMap.get(url);

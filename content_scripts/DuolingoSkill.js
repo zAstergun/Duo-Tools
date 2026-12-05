@@ -32,62 +32,116 @@ export default class DuolingoSkill {
             window.log("[Duo Tools] Erro ignorado ao abrir nó da trilha:", e);
         }
         
-        const clickStartButtons = () => {
-            if (this.is_final_level) {
-                const btn = document.querySelector(start_button_selector) 
-                         || document.querySelector('[data-test="legendary-node-button"]')
-                         || document.querySelector('[data-test="start-button"]') 
-                         || document.querySelector('[data-test="lesson-button"]')
-                         || document.querySelector('[data-test="audio-lesson-button"]')
-                         || document.querySelector('[data-test="duo-radio-button"]')
-                         || document.querySelector('[data-test="listen-button"]')
-                         || document.querySelector('[data-test="radio-button"]')
-                         || document.querySelector('[data-test="story-review-button"]') 
-                         || document.querySelector('[data-test="practice-node-button"]') 
-                         || Array.from(document.querySelectorAll('button')).find(b => {
-                               const txt = b.textContent?.trim().toLowerCase() || "";
-                               return txt === "iniciar" || txt === "start" || txt.includes("começar") || txt.includes("praticar") || txt.includes("ouvir") || txt.includes("listen") || txt.includes("ler") || txt.includes("read");
-                           });
-                try {
-                    btn?.click();
-                } catch(e) { window.log("[Duo Tools] Erro ignorado ao clicar start (Titã):", e); }
-                setTimeout(() => {
-                    const startConfirm = document.querySelector('[data-test="legendary-start-button"], [data-test="start-button"]') || 
-                                         Array.from(document.querySelectorAll('button, a[href]')).find(b => {
-                                             if (b.closest('nav') || b.closest('[data-test="left-sidebar"]') || b.getAttribute('data-test')?.endsWith('-nav')) return false;
-                                             const txt = b.textContent?.trim().toLowerCase() || "";
-                                             return txt === "iniciar" || txt === "start" || txt.includes("começar") || txt.includes("praticar");
-                                         });
-                    try {
-                        startConfirm?.click();
-                    } catch(e) { window.log("[Duo Tools] Erro ignorado no startConfirm:", e); }
-                }, 200);
-            } else {
-                const btn = document.querySelector('[data-test="start-button"]') 
-                         || document.querySelector('[data-test="lesson-button"]')
-                         || document.querySelector('[data-test="audio-lesson-button"]')
-                         || document.querySelector('[data-test="duo-radio-button"]')
-                         || document.querySelector('[data-test="listen-button"]')
-                         || document.querySelector('[data-test="radio-button"]')
-                         || document.querySelector('[data-test="story-review-button"]') 
-                         || document.querySelector('[data-test="practice-node-button"]') 
-                         || (start_button_selector ? document.querySelector(start_button_selector) : null)
-                         || Array.from(document.querySelectorAll('button, a[href]')).find(b => {
-                               if (b.closest('nav') || b.closest('[data-test="left-sidebar"]') || b.getAttribute('data-test')?.endsWith('-nav')) return false;
-                               const txt = b.textContent?.trim().toLowerCase() || "";
-                               return txt === "iniciar" || txt === "start" || txt.includes("começar") || txt.includes("praticar") || txt.includes("ouvir") || txt.includes("listen") || txt.includes("ler") || txt.includes("read");
-                           });
-                try {
-                    btn?.click();
-                } catch(e) { window.log("[Duo Tools] Erro ignorado ao clicar start (Normal):", e); }
+        const findPopoverActionBtn = (preferLegendary) => {
+            if (preferLegendary) {
+                const legBtn = (start_button_selector ? document.querySelector(start_button_selector) : null)
+                    || document.querySelector('[data-test="legendary-node-button"]')
+                    || document.querySelector('[data-test="legendary-start-button"]')
+                    || this.skill_node?.querySelector('a[href*="/legendary"], a[href*="/lesson"]:not([href*="/test"])')
+                    || document.querySelector('[data-test="skill-path"] a[href*="/legendary"]');
+                if (legBtn) return legBtn;
             }
+
+            // Busca estrutural independente de idioma (popover dentro do próprio nó ou na trilha)
+            const structuralBtn = this.skill_node?.querySelector('a[href*="/lesson"]:not([href*="/test"]), a[href*="/practice"], a[href*="/story"], a[href*="/legendary"]')
+                || document.querySelector('[data-test="skill-path"] a[data-test*="skill-path-state-"]:not([data-test*="unit_test"])')
+                || document.querySelector('[data-test="start-button"]')
+                || document.querySelector('[data-test="lesson-button"]')
+                || document.querySelector('[data-test="audio-lesson-button"]')
+                || document.querySelector('[data-test="duo-radio-button"]')
+                || document.querySelector('[data-test="listen-button"]')
+                || document.querySelector('[data-test="radio-button"]')
+                || document.querySelector('[data-test="story-review-button"]')
+                || document.querySelector('[data-test="practice-node-button"]')
+                || (start_button_selector ? document.querySelector(start_button_selector) : null);
+            if (structuralBtn) return structuralBtn;
+
+            // Fallback por texto apenas se nenhum seletor estrutural existir
+            return Array.from(document.querySelectorAll('button, a[href]')).find(b => {
+                if (b.closest('nav') || b.closest('[data-test="left-sidebar"]') || b.getAttribute('data-test')?.endsWith('-nav')) return false;
+                const txt = b.textContent?.trim().toLowerCase() || "";
+                return txt === "iniciar" || txt === "start" || txt.includes("começar") || txt.includes("praticar") || txt.includes("ouvir") || txt.includes("escuta") || txt.includes("listen") || txt.includes("ler") || txt.includes("read") || txt.includes("escuchar") || txt.includes("écouter");
+            });
         };
 
-        clickStartButtons();
-        setTimeout(clickStartButtons, 200);
-        setTimeout(clickStartButtons, 600);
+        const clickStartButtons = () => {
+            if (!window.location.href.includes('/learn')) return;
 
-        if (this.type === "lesson" || this.type === "audio") {
+            if (this.is_final_level) {
+                const startConfirm = document.querySelector('#overlays [data-test="legendary-start-button"], [data-test="legendary-start-button"]');
+                if (startConfirm) {
+                    try {
+                        startConfirm.click();
+                    } catch(e) { window.log("[Duo Tools] Erro ignorado no startConfirm:", e); }
+                    return;
+                }
+                const legBtn = (start_button_selector ? document.querySelector(start_button_selector) : null)
+                    || document.querySelector('[data-test="legendary-node-button"]')
+                    || this.skill_node?.querySelector('a[href*="/legendary"]')
+                    || document.querySelector('[data-test="skill-path"] a[href*="/legendary"]');
+                try {
+                    legBtn?.click();
+                } catch(e) { window.log("[Duo Tools] Erro ignorado ao clicar start (Titã):", e); }
+                setTimeout(() => {
+                    const confirmBtn = document.querySelector('#overlays [data-test="legendary-start-button"], [data-test="legendary-start-button"]');
+                    try {
+                        confirmBtn?.click();
+                    } catch(e) { window.log("[Duo Tools] Erro ignorado no startConfirm:", e); }
+                }, 250);
+                return;
+            }
+
+            const btn = findPopoverActionBtn(false);
+            try {
+                btn?.click();
+            } catch(e) { window.log("[Duo Tools] Erro ignorado ao clicar start:", e); }
+        };
+
+        if (this.type === "audio") {
+            let skipped = false;
+            const clickLaterButton = () => {
+                if (skipped || !window.location.href.includes('/learn')) return;
+                const popoverAnchor = this.skill_node?.querySelector('a[data-test*="skill-path-state-"], a[href*="/lesson"]');
+                const siblingBtn = popoverAnchor?.parentElement?.querySelector('button:not([data-test*="skill-path-level"])');
+                const fallbackBtn = Array.from(this.skill_node?.querySelectorAll('button') || []).find(b => {
+                    if (b === this.skill_node.children[0]) return false;
+                    const dt = b.getAttribute('data-test') || '';
+                    if (dt.includes('skill-path-level') || dt.includes('legendary')) return false;
+                    const txt = b.textContent?.trim().toLowerCase() || '';
+                    return txt === 'depois' || txt === 'later' || txt === 'skip' || txt === 'pular' || txt.includes('más tarde') || txt.includes('plus tard') || txt.includes('später') || txt.length > 0;
+                });
+                const laterBtn = siblingBtn || fallbackBtn;
+                if (laterBtn) {
+                    skipped = true;
+                    window.log("[Duo Tools] Nó de áudio (Rádio) detectado na sequência — clicando em 'Depois'...");
+                    try {
+                        laterBtn.click();
+                    } catch(e) { window.log("[Duo Tools] Erro ignorado ao clicar em Depois:", e); }
+                    setTimeout(() => {
+                        window.ds = null;
+                        document.dispatchEvent(new CustomEvent('audio_node_skipped'));
+                    }, 900);
+                }
+            };
+            clickLaterButton();
+            setTimeout(clickLaterButton, 250);
+            setTimeout(clickLaterButton, 650);
+            setTimeout(() => {
+                if (!skipped) {
+                    window.log("[Duo Tools] Botão 'Depois' não encontrado, tentando próxima lição na sequência.");
+                    window.ds = null;
+                    document.dispatchEvent(new CustomEvent('audio_node_skipped'));
+                }
+            }, 1500);
+            return;
+        }
+
+        clickStartButtons();
+        setTimeout(clickStartButtons, 250);
+        setTimeout(clickStartButtons, 650);
+        setTimeout(clickStartButtons, 1200);
+
+        if (this.type === "lesson") {
             setTimeout(() => {
                 this.state_machine = setInterval(this.complete_challenge, window.solver_delay);
             }, 3500);
@@ -195,6 +249,40 @@ export default class DuolingoSkill {
         } catch (_) { /* ignora */ }
 
         if (!status) {
+            // Fallback quando player.status não está mais no React Fiber (atualizações do Duolingo):
+            // usa challenge_internals / DOM diretamente, igual ao loop principal.
+            if (this.current_challenge.is_already_graded()) {
+                this.current_challenge.click_next();
+                return;
+            }
+            if (this.current_challenge.solve_story()) {
+                return;
+            }
+            if (!this.current_challenge.challenge_internals) {
+                if (this.current_challenge.has_dom_pairs()) {
+                    this.current_challenge.solve_pairs().then(() => {
+                        this.current_challenge.click_next();
+                    });
+                    return;
+                }
+                this.current_challenge.click_next();
+                return;
+            }
+            const ct = window.autolingo?.challenge_type || '';
+            if (ct && (ct.toLowerCase().includes('speak') || ct.toLowerCase().includes('speech'))) {
+                this.current_challenge.skip_speak();
+                this.current_challenge.click_next();
+                return;
+            }
+            this.current_challenge.solve().then(() => {
+                this.current_challenge.click_next();
+                this.current_challenge.click_next();
+                if (window.autolingo) window.autolingo.solving = false;
+            }).catch(error => {
+                console.error(error);
+                if (window.autolingo) window.autolingo.solving = false;
+                if (window.logDiagnostic) window.logDiagnostic('solver_fallback_error', '[Solver] Erro durante solve() no fallback', { error: error?.message || String(error) }, 'error');
+            });
             return;
         }
         switch (status) {
@@ -215,12 +303,17 @@ export default class DuolingoSkill {
                 break;
             case "GUESSING":
                 this.current_challenge = new DuolingoChallenge();
+                if (this.current_challenge.is_already_graded()) {
+                    this.current_challenge.click_next();
+                    break;
+                }
                 this.current_challenge.solve().then(() => {
                     this.current_challenge.click_next();
                     this.current_challenge.click_next();
                     window.autolingo.solving = false;
                 }).catch(error => {
                     console.error(error);
+                    if (window.autolingo) window.autolingo.solving = false;
                     if (window.logDiagnostic) window.logDiagnostic('solver_guessing_error', '[Solver] Erro durante solve() no status GUESSING', { error: error?.message || String(error) }, 'error');
                 });
                 break;

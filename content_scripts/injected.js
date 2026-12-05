@@ -22,7 +22,7 @@ import DuolingoChallenge from "./DuolingoChallenge.js"
 
 const DEBUG = false;
 
-const NON_LESSON_TYPES = ["chest", "checkpoint", "unit_review", "section_review", "trophy", "review"];
+const NON_LESSON_TYPES = ["chest", "checkpoint", "section_review", "trophy", "review"];
 
 window.ru = new ReactUtils();
 
@@ -196,14 +196,25 @@ setInterval(() => {
             updateAutoSeqState({ isRunning: true, current: initialCurrent, target: currentTarget, legendary: !!window.auto_seq_config.legendary, finishSection: !!window.auto_seq_config.finishSection, completed: false, statusText: stText, statusKey: stKey, statusArgs: stArgs, statusType: "" });
         }
         
+        if (window.ds?.state_machine) return; // DuolingoSkill já está gerenciando esta lição
         if (window.autolingo?.solving || window.autolingo?.active_click_next) return;
         const challenge = new DuolingoChallenge();
+        if (challenge.is_already_graded()) {
+            challenge.click_next();
+            return;
+        }
         if (challenge.proactive_speech_skip()) {
             challenge.click_next();
             return;
         }
         if (challenge.solve_story()) return;
         if (!challenge.challenge_internals) {
+            if (challenge.has_dom_pairs()) {
+                challenge.solve_pairs().then(() => {
+                    challenge.click_next();
+                });
+                return;
+            }
             challenge.click_next();
             return;
         }
@@ -239,8 +250,13 @@ const inject = (extension_id) => {
 
     // Listener: resolver exercício (acionado pelo popup via "Resolver")
     document.addEventListener("solve_challenge", () => {
+        if (window.ds?.state_machine) return; // DuolingoSkill já está gerenciando esta lição
         if (window.autolingo?.solving || window.autolingo?.active_click_next) return;
         const challenge = new DuolingoChallenge();
+        if (challenge.is_already_graded()) {
+            challenge.click_next();
+            return;
+        }
         
         if (challenge.solve_story()) return;
 
@@ -250,7 +266,12 @@ const inject = (extension_id) => {
             return;
         }
 
-        if (!challenge.challenge_internals) return; // Aguarda carregar
+        if (!challenge.challenge_internals) {
+            if (challenge.has_dom_pairs()) {
+                challenge.solve_pairs();
+            }
+            return; // Aguarda carregar
+        }
         
         challenge.solve().then(() => {
             window.autolingo.solving = false;
@@ -263,13 +284,29 @@ const inject = (extension_id) => {
 
     // Listener: resolver e pular (acionado pelo popup via "Resolver e pular")
     document.addEventListener("solve_skip_challenge", () => {
+        if (window.ds?.state_machine) return; // DuolingoSkill já está gerenciando esta lição
         if (window.autolingo?.solving || window.autolingo?.active_click_next) return;
         const challenge = new DuolingoChallenge();
+        if (challenge.is_already_graded()) {
+            challenge.click_next();
+            return;
+        }
 
         if (challenge.solve_story()) return;
 
         if (!challenge.challenge_internals) {
+            if (challenge.has_dom_pairs()) {
+                challenge.solve_pairs().then(() => {
+                    challenge.click_next();
+                });
+                return;
+            }
             // Provavelmente estamos em uma tela de intervalo/splash (ex: tela de titãs) ou final de história
+            challenge.click_next();
+            return;
+        }
+
+        if (challenge.is_already_graded()) {
             challenge.click_next();
             return;
         }
@@ -623,12 +660,43 @@ function scheduleNextLessonInSequence() {
     let attempts = 0;
     const findNextInterval = setInterval(() => {
         if (!window.auto_seq_state.isRunning) {
-            clearInterval(findNextInterval);
+            // 2b. Abrir automaticamente baús desbloqueados na seção antes de escolher a próxima lição
+        for (const unit of unitElements) {
+            const skillNodes = [...(unit?.querySelector("div")?.children || [])];
+            for (const skill_node of skillNodes) {
+                const meta = getSkillMetadata(skill_node);
+                const btn = skill_node.querySelector('button:not([disabled])');
+                const isChestMeta = meta && meta.type === "chest" && meta.state !== "locked" && meta.state !== "passed" && meta.state !== "completed" && meta.state !== "gold" && meta.state !== "legendary";
+                const aria = btn?.getAttribute('aria-label')?.toLowerCase() || "";
+                const isChestAria = btn && (aria.includes('abrir baú') || aria.includes('open chest'));
+                if ((isChestMeta || isChestAria) && btn && btn.getAttribute('aria-disabled') !== 'true') {
+                    window.log("[Duo Tools] Baú desbloqueado encontrado na sequência! Abrindo automaticamente...");
+                    try {
+                        const fiber = window.ru?.ReactFiber(btn);
+                        if (fiber?.memoizedProps?.onClick) {
+                            fiber.memoizedProps.onClick(new MouseEvent('click', { bubbles: true }));
+                        } else {
+                            btn.click();
+                        }
+                    } catch (_) {
+                        btn.click();
+                    }
+                    return; // Aguarda o próximo tick para pegar a lição recém-desbloqueada
+                }
+            }
+        }
+
+        clearInterval(findNextInterval);
             return;
         }
         attempts++;
         
-        // 1. Fechar eventuais modais de recompensas, continuar ou não obrigado do pós-lição
+        // 1. Fechar eventuais modais de recompensas, continuar ou não obrigado (pós-lição ou baú)
+        const overlayClaimBtn = document.querySelector('#overlays [data-test="claim-button"], #overlays [data-test="continue-button"], #overlays [data-test="no-thanks-button"]');
+        if (overlayClaimBtn) {
+            overlayClaimBtn.click();
+            return;
+        }
         const claimBtn = document.querySelector('[data-test="claim-button"], [data-test="continue-button"], [data-test="no-thanks-button"]');
         if (claimBtn && !document.querySelector('[data-test="skill-path"]')) {
             claimBtn.click();
@@ -646,8 +714,6 @@ function scheduleNextLessonInSequence() {
             return;
         }
 
-        clearInterval(findNextInterval);
-
         // 3. Selecionar todos os nós destravados na seção atual (exceto baús)
         const allPathChildren = Array.from(targetNode.children);
         let unitElements = [];
@@ -664,6 +730,34 @@ function scheduleNextLessonInSequence() {
                 unitElements.push(child);
             }
         }
+
+        // 3b. Abrir automaticamente baús desbloqueados na seção antes de escolher a próxima lição
+        for (const unit of unitElements) {
+            const skillNodes = [...(unit?.querySelector("div")?.children || [])];
+            for (const skill_node of skillNodes) {
+                const meta = getSkillMetadata(skill_node);
+                const btn = skill_node.querySelector('button:not([disabled])');
+                const isChestMeta = meta && meta.type === "chest" && meta.state !== "locked" && meta.state !== "passed" && meta.state !== "completed" && meta.state !== "gold" && meta.state !== "legendary";
+                const aria = btn?.getAttribute('aria-label')?.toLowerCase() || "";
+                const isChestAria = btn && (aria.includes('abrir baú') || aria.includes('open chest'));
+                if ((isChestMeta || isChestAria) && btn && btn.getAttribute('aria-disabled') !== 'true') {
+                    window.log("[Duo Tools] Baú desbloqueado encontrado na sequência! Abrindo automaticamente...");
+                    try {
+                        const fiber = window.ru?.ReactFiber(btn);
+                        if (fiber?.memoizedProps?.onClick) {
+                            fiber.memoizedProps.onClick(new MouseEvent('click', { bubbles: true }));
+                        } else {
+                            btn.click();
+                        }
+                    } catch (_) {
+                        btn.click();
+                    }
+                    return; // Mantém findNextInterval rodando e aguarda o próximo tick para pegar a lição recém-desbloqueada
+                }
+            }
+        }
+
+        clearInterval(findNextInterval);
         let validNodes = [];
         
         unitElements.forEach(unit => {
@@ -699,6 +793,8 @@ function scheduleNextLessonInSequence() {
         if (preferLegendary) {
             targetLesson = validNodes.find(item =>
                 getNodeLessonType(item.meta.type) !== "audio"
+                && !item.meta.type?.startsWith("chess_")
+                && item.meta.hasLevelReview !== false
                 && (item.meta.state === "passed" || item.meta.state === "gold" || item.meta.state === "completed")
                 && item.meta.state !== "legendary"
             );
@@ -708,8 +804,9 @@ function scheduleNextLessonInSequence() {
                 targetLesson = validNodes.find(item => item.meta.state !== "legendary" && item.meta.state !== "locked" && item.meta.state !== "passed" && item.meta.state !== "gold" && item.meta.state !== "completed");
                 isLegendaryAttempt = false;
                 if (!targetLesson) {
-                    if (checkTitanComplete(validNodes)) {
-                        window.log("[Duo Tools] Todos os nós da seção já são Titã/Lendário!");
+                    const supportsLegendary = validNodes.some(item => !item.meta.type?.startsWith("chess_") && item.meta.hasLevelReview !== false);
+                    if (!supportsLegendary || checkTitanComplete(validNodes)) {
+                        window.log("[Duo Tools] Todos os nós da seção já são Titã/Lendário ou concluídos!");
                         window.auto_seq_config.enabled = false;
                         updateAutoSeqState({ isRunning: false, completed: true, statusText: "🏆 Toda a seção já é Titã!", statusKey: "seq_stat_section_finished", statusArgs: [], statusType: "success" });
                         return;
@@ -780,6 +877,19 @@ document.addEventListener("start_auto_sequence", (e) => {
 
 document.addEventListener("stop_auto_sequence", () => {
     window.auto_seq_config.enabled = false;
+    if (window.autolingo) {
+        if (window.autolingo.click_next_interval) {
+            clearInterval(window.autolingo.click_next_interval);
+            window.autolingo.click_next_interval = null;
+        }
+        window.autolingo.click_next_count = 0;
+        window.autolingo.active_click_next = false;
+        window.autolingo.solving = false;
+    }
+    if (window.ds) {
+        window.ds.end();
+        window.ds = null;
+    }
     updateAutoSeqState({ isRunning: false, current: 0, completed: false, statusText: "🛑 Sequência parada pelo usuário.", statusKey: "seq_stat_stopped", statusArgs: [], statusType: "" });
     window.log("[Duo Tools] Sequência automática cancelada.");
 });
@@ -806,6 +916,11 @@ document.addEventListener("update_auto_seq_state", (e) => {
     if (st && Object.keys(st).length > 0) {
         Object.assign(window.auto_seq_state, st);
     }
+});
+
+document.addEventListener("audio_node_skipped", () => {
+    if (!window.auto_seq_state.isRunning || !window.auto_seq_config.enabled) return;
+    scheduleNextLessonInSequence();
 });
 
 document.addEventListener("lesson_completed_transition", () => {
