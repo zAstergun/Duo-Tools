@@ -23,20 +23,15 @@
     "service_worker": "background/background.js"
   },
   "permissions": [
-    "activeTab",
     "scripting",
     "storage",
     "tabs",
-    "contextMenus",
-    "notifications",
-    "alarms",
     "cookies"
   ],
   "host_permissions": [
     "*://*.duolingo.com/*",
     "*://duolingo.com/*",
-    "*://d35aaqx5ub95lt.cloudfront.net/*",
-    "<all_urls>"
+    "*://d35aaqx5ub95lt.cloudfront.net/*"
   ],
   "content_scripts": [
     {

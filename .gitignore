@@ -1,5 +1,6 @@
 # Playwright MCP (logs e snapshots de testes)
 .playwright-mcp/
+cws-store/
 
 # Logs e arquivos temporários
 *.log
