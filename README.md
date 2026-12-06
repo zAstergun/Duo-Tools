@@ -107,7 +107,9 @@ Duo-Tools/
 │   └── widget.js              # Lógica e sincronização do widget
 │
 ├── i18n/
-│   └── i18n.js                # Internacionalização em 8 idiomas
+│   └── i18n.js                # Internacionalização em 8 idiomas (UI)
+│
+├── _locales/                  # Internacionalização nativa do manifest.json (8 idiomas)
 │
 ├── content_scripts/
 │   ├── ChessEngine.js         # Engine própria de Xadrez (Alpha-Beta + Quiescence)
