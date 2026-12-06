@@ -30,18 +30,22 @@
     </header>
     <!-- Card 1: Farm de XP -->
     <section class="card">
-      <div class="card__icon card__icon--gold" aria-hidden="true">⚡</div>
+      <div class="card__icon card__icon--gold card__icon--svg" aria-hidden="true"><img src="../images/farm-xp.svg" alt="" /></div>
       <div class="card__body">
         <div class="card__row">
           <span class="card__label" data-i18n="xp_farm_title">Farm de XP</span>
         </div>
         <p class="card__desc" data-i18n="xp_farm_desc">Repete lições via API até bater a meta de XP. É necessário manter uma aba do Duolingo aberta e logada.</p>
         <div class="card__footer card__footer--wrap">
-          <div class="field-group">
+          <div class="field-group" data-tip-key="tip_xp_desired" data-tip-theme="gold">
             <label class="field-label" for="xpDesejado" data-i18n="xp_desired">XP desejado</label>
-            <input type="number" id="xpDesejado" class="field-input" value="10" min="10" max="9999" step="10" />
+            <div class="chess-stepper chess-stepper--gold">
+              <button type="button" class="chess-stepper__btn" id="xpDec" aria-label="-">−</button>
+              <input type="number" id="xpDesejado" class="chess-stepper__input chess-stepper__input--wide" value="10" min="10" max="9999" step="10" />
+              <button type="button" class="chess-stepper__btn" id="xpInc" aria-label="+">+</button>
+            </div>
           </div>
-          <div class="field-group">
+          <div class="field-group" data-tip-key="tip_xp_bonus" data-tip-theme="gold">
             <label class="field-label" data-i18n="bonus_points">Pontos bônus</label>
             <label class="switch switch--small">
               <input type="checkbox" id="bonusToggle" />
@@ -65,9 +69,9 @@
 
     <!-- Card 2: Modo Super (Duolingo-Unlimited-Hearts) -->
     <section class="card">
-      <div class="card__icon card__icon--rose" aria-hidden="true">♾️</div>
+      <div class="card__icon card__icon--rose card__icon--svg" aria-hidden="true"><img src="../images/modo-super.svg" alt="" /></div>
       <div class="card__body">
-        <div class="card__row">
+        <div class="card__row" data-tip-key="tip_super_mode" data-tip-theme="rose">
           <span class="card__label" data-i18n="super_title">Modo Super</span>
           <label class="switch">
             <input type="checkbox" id="superToggle" />
@@ -80,9 +84,9 @@
 
     <!-- Card 3: Resolver exercício -->
     <section class="card">
-      <div class="card__icon card__icon--purple" aria-hidden="true">🤖</div>
+      <div class="card__icon card__icon--purple card__icon--svg" aria-hidden="true"><img src="../images/resolver-exercicio.svg" alt="" /></div>
       <div class="card__body">
-        <div class="card__row">
+        <div class="card__row" data-tip-key="tip_solve_loop" data-tip-theme="purple">
           <span class="card__label" data-i18n="solve_title">Resolver exercício</span>
           <label class="switch switch--purple">
             <input type="checkbox" id="solveSkipToggle" />
@@ -92,9 +96,13 @@
         <p class="card__desc" data-i18n="solve_desc">
           Resolve a questão atual automaticamente. Toggle ativado = resolve e pula em loop contínuo.
         </p>
-        <div class="card__footer">
+        <div class="card__footer" data-tip-key="tip_solve_delay" data-tip-theme="purple">
           <label class="field-label" for="solveDelay" data-i18n="solve_delay">Delay (ms)</label>
-          <input type="number" id="solveDelay" class="field-input field-input--small" value="500" min="0" max="5000" step="100" />
+          <div class="chess-stepper chess-stepper--purple">
+            <button type="button" class="chess-stepper__btn" id="solveDelayDec" aria-label="-">−</button>
+            <input type="number" id="solveDelay" class="chess-stepper__input chess-stepper__input--wide" value="500" min="0" max="5000" step="100" />
+            <button type="button" class="chess-stepper__btn" id="solveDelayInc" aria-label="+">+</button>
+          </div>
         </div>
         <div class="card__actions">
           <button id="solveBtn" class="btn-primary btn-primary--purple" data-i18n="btn_solve">Resolver</button>
@@ -104,9 +112,9 @@
 
     <!-- Card 4: Botões no Mapa -->
     <section class="card">
-      <div class="card__icon card__icon--amber" aria-hidden="true">🗺️</div>
+      <div class="card__icon card__icon--amber card__icon--svg" aria-hidden="true"><img src="../images/botoes-mapa.svg" alt="" /></div>
       <div class="card__body">
-        <div class="card__row">
+        <div class="card__row" data-tip-key="tip_skillpath" data-tip-theme="amber">
           <span class="card__label" data-i18n="skillpath_title">Botões no Mapa</span>
           <label class="switch switch--amber">
             <input type="checkbox" id="skillPathToggle" />
@@ -121,7 +129,7 @@
 
     <!-- Card 5: Sequência Automática -->
     <section class="card">
-      <div class="card__icon card__icon--cyan" aria-hidden="true">🚀</div>
+      <div class="card__icon card__icon--cyan card__icon--svg" aria-hidden="true"><img src="../images/sequencia-automatica.svg" alt="" /></div>
       <div class="card__body">
         <div class="card__row">
           <span class="card__label" data-i18n="seq_title">Sequência Automática</span>
@@ -130,18 +138,22 @@
           Resolve lições sucessivas automaticamente ao iniciar até a quantidade desejada ou até finalizar toda a seção.
         </p>
         <div class="card__footer card__footer--wrap">
-          <div class="field-group" id="seqDesejadoWrap">
+          <div class="field-group" id="seqDesejadoWrap" data-tip-key="tip_seq_desired" data-tip-theme="cyan">
             <label class="field-label" for="seqDesejado" data-i18n="seq_desired">Lições seguidas</label>
-            <input type="number" id="seqDesejado" class="field-input" value="3" min="1" max="50" step="1" />
+            <div class="chess-stepper chess-stepper--cyan">
+              <button type="button" class="chess-stepper__btn" id="seqDec" aria-label="-">−</button>
+              <input type="number" id="seqDesejado" class="chess-stepper__input" value="3" min="1" max="50" step="1" />
+              <button type="button" class="chess-stepper__btn" id="seqInc" aria-label="+">+</button>
+            </div>
           </div>
-          <div class="field-group">
+          <div class="field-group" data-tip-key="tip_seq_finish_section" data-tip-theme="cyan">
             <label class="field-label" data-i18n="seq_finish_section">Finalizar seção</label>
             <label class="switch switch--small switch--cyan">
               <input type="checkbox" id="seqSectionToggle" />
               <span class="switch__track"><span class="switch__thumb"></span></span>
             </label>
           </div>
-          <div class="field-group">
+          <div class="field-group" data-tip-key="tip_seq_legendary" data-tip-theme="cyan">
             <label class="field-label" data-i18n="seq_legendary">Nível Titã</label>
             <label class="switch switch--small switch--cyan">
               <input type="checkbox" id="seqLegendaryToggle" />
@@ -159,6 +171,100 @@
         <div class="card__actions">
           <button id="seqStartBtn" class="btn-primary btn-primary--cyan" data-i18n="btn_start_seq">Iniciar agora</button>
           <button id="seqStopBtn" class="btn-ghost" style="display:none" data-i18n="btn_stop">Parar</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Card 6: Bot de Xadrez (Partida vs Máquina ou Amigo) -->
+    <section class="card">
+      <div class="card__icon card__icon--emerald card__icon--svg" aria-hidden="true"><img src="../images/bot-xadrez.svg" alt="" /></div>
+      <div class="card__body">
+        <div class="card__row">
+          <span class="card__label" data-i18n="chess_title">Bot de Xadrez</span>
+          <div class="chess-auto-toggle" data-tip-key="tip_chess_auto" data-tip-theme="emerald">
+            <span class="field-label" data-i18n="chess_auto_label">Auto</span>
+            <label class="switch switch--emerald">
+              <input type="checkbox" id="chessMatchToggle" />
+              <span class="switch__track"><span class="switch__thumb"></span></span>
+            </label>
+          </div>
+        </div>
+        <p class="card__desc" data-i18n="chess_desc">
+          Calcula e executa o melhor lance na sua vez. Ligue "Auto" para jogar automaticamente.
+        </p>
+        <div class="card__footer" data-tip-key="tip_chess_strength" data-tip-theme="emerald">
+          <span class="field-label" data-i18n="chess_strength">Força</span>
+          <div class="chess-dropdown" id="chessDropdown">
+            <input type="hidden" id="chessStrength" value="strong" />
+            <button type="button" class="chess-dropdown__trigger" id="chessDropdownTrigger" aria-haspopup="listbox" aria-expanded="false">
+              <span class="chess-dropdown__label" id="chessDropdownLabel" data-i18n="chess_str_strong">Forte</span>
+              <span class="chess-dropdown__elo" id="chessDropdownElo">~1650</span>
+              <svg class="chess-dropdown__chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+            <div class="chess-dropdown__menu" id="chessDropdownMenu" role="listbox">
+              <button type="button" class="chess-dropdown__item" data-value="fast" data-elo="~1300" role="option">
+                <span class="chess-dropdown__item-name" data-i18n="chess_str_fast">Rápido</span>
+                <span class="chess-dropdown__item-elo">~1300</span>
+              </button>
+              <button type="button" class="chess-dropdown__item is-selected" data-value="strong" data-elo="~1650" role="option">
+                <span class="chess-dropdown__item-name" data-i18n="chess_str_strong">Forte</span>
+                <span class="chess-dropdown__item-elo">~1650</span>
+              </button>
+              <button type="button" class="chess-dropdown__item" data-value="max" data-elo="~1950" role="option">
+                <span class="chess-dropdown__item-name" data-i18n="chess_str_max">Máximo</span>
+                <span class="chess-dropdown__item-elo">~1950</span>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="card__footer" style="margin-top: 6px;">
+          <div class="field-group" data-tip-key="tip_chess_auto_start" data-tip-theme="emerald">
+            <label class="field-label" for="chessAutoStartToggle" data-i18n="chess_auto_start">Auto-iniciar</label>
+            <label class="switch switch--small switch--emerald">
+              <input type="checkbox" id="chessAutoStartToggle" />
+              <span class="switch__track"><span class="switch__thumb"></span></span>
+            </label>
+          </div>
+          <div class="chess-dropdown" id="chessOppDropdown" data-tip-key="tip_chess_opponent" data-tip-theme="emerald">
+            <input type="hidden" id="chessOpponent" value="oscar" />
+            <button type="button" class="chess-dropdown__trigger" id="chessOppTrigger" aria-haspopup="listbox" aria-expanded="false">
+              <span class="chess-dropdown__label" id="chessOppLabel" data-i18n="chess_opp_oscar">Óscar (Bot)</span>
+              <svg class="chess-dropdown__chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+            <div class="chess-dropdown__menu" id="chessOppMenu" role="listbox">
+              <button type="button" class="chess-dropdown__item is-selected" data-value="oscar" role="option">
+                <span class="chess-dropdown__item-name" data-i18n="chess_opp_oscar">Óscar (Bot)</span>
+              </button>
+              <button type="button" class="chess-dropdown__item" data-value="anyone" role="option">
+                <span class="chess-dropdown__item-name" data-i18n="chess_opp_anyone">Outros</span>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="card__footer" style="margin-top: 6px;">
+          <div class="field-group" data-tip-key="tip_chess_human_mode" data-tip-theme="emerald">
+            <label class="field-label" for="chessHumanModeToggle" data-i18n="chess_human_mode">Modo humano</label>
+            <label class="switch switch--small switch--emerald">
+              <input type="checkbox" id="chessHumanModeToggle" />
+              <span class="switch__track"><span class="switch__thumb"></span></span>
+            </label>
+          </div>
+          <div class="field-group" data-tip-key="tip_chess_human_max" data-tip-theme="emerald">
+            <label class="field-label" for="chessHumanMaxSec" data-i18n="chess_human_max_sec">Máx (s)</label>
+            <div class="chess-stepper">
+              <button type="button" class="chess-stepper__btn" id="chessHumanDec" aria-label="-">−</button>
+              <input id="chessHumanMaxSec" type="number" class="chess-stepper__input" min="1" max="30" value="5" />
+              <button type="button" class="chess-stepper__btn" id="chessHumanInc" aria-label="+">+</button>
+            </div>
+          </div>
+        </div>
+        <div id="chessStatus" class="xp-status" style="display:none"></div>
+        <div class="card__actions">
+          <button id="chessBestMoveBtn" class="btn-primary btn-primary--emerald" data-i18n="btn_chess_best_move">Melhor lance</button>
         </div>
       </div>
     </section>
@@ -185,6 +291,8 @@
     </footer>
 
   </div>
+
+  <div id="duoTooltip" class="duo-tooltip" role="tooltip" aria-hidden="true"></div>
 
   <script src="../i18n/i18n.js"></script>
   <script src="widget.js"></script>

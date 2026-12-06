@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Duo Tools",
-  "version": "1.0.0",
-  "description": "Farm de XP, Modo Super, resolver exercícios — tudo numa extensão só. | XP Farming, Super Mode, Auto-Solve — all in one extension.",
+  "version": "2.0.0",
+  "description": "v2.0.0 · Farm de XP, Modo Super, Resolver Exercícios, Sequência Automática, Botões no Mapa e Bot de Xadrez. | XP Farming, Super Mode, Auto-Solve, Auto-Sequence & Chess Bot.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -66,6 +66,7 @@
         "content_scripts/injected.js",
         "content_scripts/DuolingoChallenge.js",
         "content_scripts/DuolingoSkill.js",
+        "content_scripts/ChessEngine.js",
         "content_scripts/ReactUtils.js",
         "content_scripts/main.css",
         "widget/widget.html",

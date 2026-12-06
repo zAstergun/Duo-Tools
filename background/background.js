@@ -581,8 +581,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  // ── Resolver exercício: comandos do popup → content script
-  if (message.action === 'solve_challenge' || message.action === 'solve_skip_challenge' || message.action === 'stop_solve_skip_challenge' || message.action === 'set_delay' || message.action === 'start_auto_sequence' || message.action === 'stop_auto_sequence') {
+  // ── Resolver exercício & Bot de Xadrez: comandos do popup/widget → content script
+  if (message.action === 'solve_challenge' || message.action === 'solve_skip_challenge' || message.action === 'stop_solve_skip_challenge' || message.action === 'set_delay' || message.action === 'start_auto_sequence' || message.action === 'stop_auto_sequence' || message.action === 'start_chess_match' || message.action === 'stop_chess_match' || message.action === 'play_best_chess_move' || message.action === 'update_chess_match_config') {
     chrome.tabs.query({ url: ['*://*.duolingo.com/*', '*://duolingo.com/*'], active: true }, (tabs) => {
       if (!tabs || !tabs.length) {
         // tenta qualquer aba do Duolingo

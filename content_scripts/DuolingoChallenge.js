@@ -209,9 +209,16 @@ export default class DuolingoChallenge {
         const findBoardCanvas = () => {
             const squareCanvases = Array.from(challengeEl.querySelectorAll('canvas')).filter(c => {
                 const r = c.getBoundingClientRect();
-                return r.width >= 200 && Math.abs(r.width - r.height) < 15;
+                return r.width >= 200 && r.height >= 200;
             });
-            squareCanvases.sort((a, b) => b.getBoundingClientRect().width - a.getBoundingClientRect().width);
+            squareCanvases.sort((a, b) => {
+                const aIsBoard = a.classList.contains('_3Lbq0') ? 1 : 0;
+                const bIsBoard = b.classList.contains('_3Lbq0') ? 1 : 0;
+                if (aIsBoard !== bIsBoard) return bIsBoard - aIsBoard;
+                const ra = a.getBoundingClientRect();
+                const rb = b.getBoundingClientRect();
+                return (rb.width * rb.height) - (ra.width * ra.height);
+            });
             return squareCanvases[0] || null;
         };
 

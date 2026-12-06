@@ -15,6 +15,8 @@
   --purple-soft: rgba(167, 139, 250, 0.14);
   --cyan: #00cd9c;
   --cyan-soft: rgba(0, 205, 156, 0.14);
+  --emerald: #58cc02;
+  --emerald-soft: rgba(88, 204, 2, 0.14);
   --radius: 14px;
 }
 
@@ -136,6 +138,18 @@ body {
 .card__icon--gold   { background: var(--gold-soft); }
 .card__icon--purple { background: var(--purple-soft); }
 .card__icon--cyan   { background: var(--cyan-soft); }
+.card__icon--emerald { background: var(--emerald-soft); }
+.card__icon--svg {
+  width: 32px;
+  height: 32px;
+  background: transparent;
+  overflow: hidden;
+}
+.card__icon--svg img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
 
 .card__body { flex: 1; min-width: 0; }
 
@@ -185,7 +199,61 @@ body {
   font-size: 11px;
   color: var(--text-muted);
   white-space: nowrap;
+  transition: color 0.15s ease;
 }
+
+.card__label {
+  transition: color 0.15s ease;
+}
+
+/* ── Destaque colorido ao passar o mouse + Tooltip explicativo ── */
+[data-tip-key] {
+  cursor: help;
+}
+[data-tip-theme="gold"]:hover .field-label,
+[data-tip-theme="gold"]:hover .card__label { color: var(--gold); }
+[data-tip-theme="rose"]:hover .field-label,
+[data-tip-theme="rose"]:hover .card__label { color: var(--rose); }
+[data-tip-theme="purple"]:hover .field-label,
+[data-tip-theme="purple"]:hover .card__label { color: var(--purple); }
+[data-tip-theme="amber"]:hover .field-label,
+[data-tip-theme="amber"]:hover .card__label { color: var(--amber); }
+[data-tip-theme="cyan"]:hover .field-label,
+[data-tip-theme="cyan"]:hover .card__label { color: var(--cyan); }
+[data-tip-theme="emerald"]:hover .field-label,
+[data-tip-theme="emerald"]:hover .card__label,
+[data-tip-theme="emerald"]:hover .chess-dropdown__label { color: var(--emerald); }
+
+.duo-tooltip {
+  --tip-accent: var(--emerald);
+  position: fixed;
+  z-index: 9999;
+  max-width: calc(100vw - 24px);
+  width: max-content;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: #14161c;
+  border: 1px solid var(--tip-accent);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.4;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+  word-wrap: break-word;
+}
+.duo-tooltip.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+.duo-tooltip[data-theme="gold"]    { --tip-accent: var(--gold); }
+.duo-tooltip[data-theme="rose"]    { --tip-accent: var(--rose); }
+.duo-tooltip[data-theme="purple"]  { --tip-accent: var(--purple); }
+.duo-tooltip[data-theme="amber"]   { --tip-accent: var(--amber); }
+.duo-tooltip[data-theme="cyan"]    { --tip-accent: var(--cyan); }
+.duo-tooltip[data-theme="emerald"] { --tip-accent: var(--emerald); }
 
 .field-input {
   background: #101115;
@@ -200,6 +268,185 @@ body {
 }
 .field-input:focus { outline: none; border-color: var(--gold); }
 .field-input--small { width: 72px; }
+
+/* ── Dropdown customizado (Bot de Xadrez) ── */
+.chess-auto-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.chess-stepper {
+  display: inline-flex;
+  align-items: center;
+  background: #101115;
+  border: 1px solid var(--card-border);
+  border-radius: 9px;
+  overflow: hidden;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.chess-stepper:hover,
+.chess-stepper:focus-within {
+  border-color: var(--emerald);
+  background: #14171d;
+}
+.chess-stepper__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 24px;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+.chess-stepper__btn:hover {
+  color: var(--emerald);
+  background: var(--emerald-soft);
+}
+.chess-stepper__input {
+  width: 28px;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: inherit;
+  text-align: center;
+  padding: 0;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+.chess-stepper__input--wide {
+  width: 38px;
+}
+.chess-stepper--gold:hover,
+.chess-stepper--gold:focus-within {
+  border-color: var(--gold);
+}
+.chess-stepper--gold .chess-stepper__btn:hover {
+  color: var(--gold);
+  background: var(--gold-soft);
+}
+.chess-stepper--purple:hover,
+.chess-stepper--purple:focus-within {
+  border-color: var(--purple);
+}
+.chess-stepper--purple .chess-stepper__btn:hover {
+  color: var(--purple);
+  background: var(--purple-soft);
+}
+.chess-stepper--cyan:hover,
+.chess-stepper--cyan:focus-within {
+  border-color: var(--cyan);
+}
+.chess-stepper--cyan .chess-stepper__btn:hover {
+  color: var(--cyan);
+  background: var(--cyan-soft);
+}
+.chess-stepper__input::-webkit-inner-spin-button,
+.chess-stepper__input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.chess-stepper__input:focus {
+  outline: none;
+}
+.chess-dropdown {
+  position: relative;
+}
+.chess-dropdown__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #101115;
+  border: 1px solid var(--card-border);
+  color: var(--text);
+  border-radius: 9px;
+  padding: 5px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.chess-dropdown__trigger:hover,
+.chess-dropdown.is-open .chess-dropdown__trigger {
+  border-color: var(--emerald);
+  background: #14171d;
+}
+.chess-dropdown__elo {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--emerald);
+  background: var(--emerald-soft);
+  padding: 1px 5px;
+  border-radius: 999px;
+}
+.chess-dropdown__chevron {
+  color: var(--text-muted);
+  transition: transform 0.18s ease;
+}
+.chess-dropdown.is-open .chess-dropdown__chevron {
+  transform: rotate(180deg);
+  color: var(--emerald);
+}
+.chess-dropdown__menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  min-width: 148px;
+  background: #15171d;
+  border: 1px solid #2e333f;
+  border-radius: 10px;
+  padding: 4px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 50;
+}
+.chess-dropdown.is-open .chess-dropdown__menu {
+  display: flex;
+}
+.chess-dropdown__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-radius: 7px;
+  padding: 6px 8px;
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.chess-dropdown__item:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.chess-dropdown__item.is-selected {
+  background: var(--emerald-soft);
+  color: var(--emerald);
+  font-weight: 600;
+}
+.chess-dropdown__item-elo {
+  font-size: 10px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.chess-dropdown__item.is-selected .chess-dropdown__item-elo {
+  color: var(--emerald);
+}
 
 /* ── Botões primários ── */
 .btn-primary {
@@ -223,6 +470,9 @@ body {
 .btn-primary--cyan { border-color: var(--cyan); color: var(--cyan); }
 .btn-primary--cyan:hover { background: var(--cyan-soft); }
 .btn-primary--cyan:active { transform: translateY(1px); }
+.btn-primary--emerald { border-color: var(--emerald); color: var(--emerald); }
+.btn-primary--emerald:hover { background: var(--emerald-soft); }
+.btn-primary--emerald:active { transform: translateY(1px); }
 .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
 
 /* ── Botão ghost (Parar) ── */
@@ -352,6 +602,17 @@ body {
 .switch--cyan input:checked + .switch__track .switch__thumb {
   transform: translateX(16px);
   background: #0a1212;
+}
+
+/* Emerald switch */
+.switch--emerald input:checked + .switch__track { background: var(--emerald); }
+.switch--emerald input:checked + .switch__track .switch__thumb {
+  transform: translateX(16px);
+  background: #0b1604;
+}
+.switch--small.switch--emerald input:checked + .switch__track .switch__thumb {
+  transform: translateX(14px);
+  background: #0b1604;
 }
 
 /* ── Rodapé ── */

@@ -19,6 +19,7 @@ window.__DUO_TOOLS_INJECTED__ = true;
 import ReactUtils from "./ReactUtils.js"
 import DuolingoSkill from "./DuolingoSkill.js"
 import DuolingoChallenge from "./DuolingoChallenge.js"
+import { findBestChessMove } from "./ChessEngine.js"
 
 const DEBUG = false;
 
@@ -601,10 +602,13 @@ document.addEventListener("set_icon_assets", e => {
 });
 
 document.addEventListener("set_initial_state", e => {
-    const { isPaid, isTrialActive, isEnabled, delay, autoSeqConfig, autoSeqState } = e.detail.data;
+    const { isPaid, isTrialActive, isEnabled, delay, autoSeqConfig, autoSeqState, chessMatchConfig } = e.detail.data;
     window.log("[Duo Tools] Estado inicial:", { isPaid, isTrialActive, isEnabled, delay });
     if (autoSeqConfig) window.auto_seq_config = autoSeqConfig;
     if (autoSeqState) window.auto_seq_state = autoSeqState;
+    if (chessMatchConfig) {
+        window.chess_match_config = { ...window.chess_match_config, ...chessMatchConfig };
+    }
     // No Duo Tools: isPaidOrTrial sempre true
     isPaidOrTrial = true;
     isAutomationEnabled = isEnabled;
@@ -942,6 +946,533 @@ document.addEventListener("lesson_completed_transition", () => {
     const nextArgs = window.auto_seq_config.finishSection ? [window.auto_seq_state.current] : [window.auto_seq_state.current, currentTarget];
     updateAutoSeqState({ isRunning: true, statusText: nextStatus, statusKey: nextKey, statusArgs: nextArgs, statusType: "" });
     scheduleNextLessonInSequence();
+});
+
+// ─── Bot de Partida de Xadrez (vs Máquina ou Amigo) ───────────
+window.chess_match_config = { enabled: false, strength: 'strong', autoStart: false, opponent: 'oscar', humanMode: false, humanMaxSec: 5 };
+window.chess_match_runtime = {
+    isThinking: false,
+    lastPlayedFen: null,
+    lastPlayedAt: 0,
+    lastObservedFen: null,
+    turnStartedAt: 0,
+    plannedHumanDelayMs: 450,
+    lastPublishedKey: null,
+    lastAutoStartAt: 0,
+    lastPostMatchClickAt: 0,
+    isStartingMatch: false,
+};
+
+function getRemainingChessClockSeconds() {
+    try {
+        const candidates = document.querySelectorAll('span, div, p, time');
+        let minSeconds = null;
+        for (const el of candidates) {
+            if (el.closest('#duo-tools-widget-container')) continue;
+            if (el.children.length > 0) continue;
+            const txt = (el.textContent || '').trim();
+            const m = txt.match(/^(\d{1,2}):(\d{2})$/);
+            if (!m) continue;
+            const rect = el.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) continue;
+            const secs = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+            if (minSeconds === null || secs < minSeconds) {
+                minSeconds = secs;
+            }
+        }
+        return minSeconds;
+    } catch (e) {
+        return null;
+    }
+}
+
+function computeHumanDelayMs(fen, cfg) {
+    if (!cfg?.humanMode) return 450;
+
+    const maxSec = Math.min(30, Math.max(1, Number(cfg.humanMaxSec) || 5));
+    let minMs = Math.min(750, maxSec * 250);
+    let maxMs = maxSec * 1000;
+
+    // Na abertura (primeiros 3 lances), humanos costumam jogar mais rápido
+    const fullMove = parseInt((fen || '').split(' ')[5] || '10', 10);
+    if (Number.isFinite(fullMove) && fullMove <= 3) {
+        minMs = Math.max(450, Math.round(minMs * 0.6));
+        maxMs = Math.max(minMs + 300, Math.round(maxMs * 0.45));
+    }
+
+    // Respeita o relógio restante da partida para nunca perder por tempo
+    const remainingSec = getRemainingChessClockSeconds();
+    if (remainingSec !== null) {
+        if (remainingSec <= 12) {
+            return Math.min(450, Math.max(250, Math.round(remainingSec * 30)));
+        }
+        if (remainingSec <= 35) {
+            maxMs = Math.min(maxMs, Math.max(600, (remainingSec - 10) * 140));
+            minMs = Math.min(minMs, Math.round(maxMs * 0.45));
+        } else {
+            const safeCapMs = Math.max(800, (remainingSec - 12) * 300);
+            maxMs = Math.min(maxMs, safeCapMs);
+            minMs = Math.min(minMs, Math.round(maxMs * 0.6));
+        }
+    }
+
+    if (maxMs <= minMs) return Math.max(450, maxMs);
+    // Média de 2 aleatórios gera distribuição mais natural (maioria no meio, alguns rápidos/lentos)
+    const r = (Math.random() + Math.random()) / 2;
+    return Math.max(450, Math.round(minMs + r * (maxMs - minMs)));
+}
+
+function publishChessMatchState(updates) {
+    const sig = `${updates.statusKey || ''}|${(updates.statusArgs || []).join(',')}`;
+    if (sig === window.chess_match_runtime.lastPublishedKey && updates.isRunning === undefined) {
+        return;
+    }
+    window.chess_match_runtime.lastPublishedKey = sig;
+    window.postMessage({
+        source: 'duo-tools-chess-status',
+        chessState: { ...updates, timestamp: Date.now() }
+    }, '*');
+}
+
+function getChessSearchParams(strength) {
+    if (strength === 'fast') return { maxDepth: 3, timeLimitMs: 220 };
+    if (strength === 'max') return { maxDepth: 5, timeLimitMs: 1100 };
+    return { maxDepth: 4, timeLimitMs: 550 };
+}
+
+function getChessMatchContext() {
+    const matchEl = document.querySelector('[data-test="challenge challenge-chessMatch"], [data-test="challenge challenge-chessPvpMatch"], [data-test^="challenge challenge-chess"]') || document.querySelector('[data-test^="challenge challenge-"]');
+    const searchRoot = matchEl || document;
+    const canvases = Array.from(searchRoot.querySelectorAll('canvas')).filter(c => {
+        const r = c.getBoundingClientRect();
+        return r.width >= 200 && r.height >= 200;
+    });
+    canvases.sort((a, b) => {
+        const aIsBoard = a.classList.contains('_3Lbq0') ? 1 : 0;
+        const bIsBoard = b.classList.contains('_3Lbq0') ? 1 : 0;
+        if (aIsBoard !== bIsBoard) return bIsBoard - aIsBoard;
+        const ra = a.getBoundingClientRect();
+        const rb = b.getBoundingClientRect();
+        return (rb.width * rb.height) - (ra.width * ra.height);
+    });
+
+    let boardCanvas = null;
+    let ctrl = null;
+    let rive = null;
+    let challengeState = null;
+
+    for (const candidate of canvases) {
+        let cCtrl = null;
+        let cRive = null;
+        let cState = null;
+        let f = window.ru?.ReactFiber(candidate);
+        for (let i = 0; i < 16 && f; i++) {
+            if (f.memoizedProps?.challengeState && !cState) {
+                cState = f.memoizedProps.challengeState;
+            }
+            let ms = f.memoizedState;
+            while (ms) {
+                const c = ms.memoizedState?.current;
+                if (c && typeof c.makeMove === 'function' && typeof c.observeGameState === 'function') cCtrl = c;
+                if (c && c.artboard && c.animator) cRive = c;
+                ms = ms.next;
+            }
+            f = f.return;
+        }
+        if (cCtrl) {
+            boardCanvas = candidate;
+            ctrl = cCtrl;
+            rive = cRive;
+            challengeState = cState;
+            break;
+        }
+    }
+
+    if (!boardCanvas || !ctrl) return null;
+    const gs = ctrl.observeGameState()?.g2?.();
+    if (!gs || !gs.fen) return null;
+
+    const fObj = gs.fen;
+    const active = fObj.r1c_1 || (String(fObj.activeColor || '').toUpperCase().startsWith('B') ? 'b' : 'w');
+    let castling = '';
+    if (fObj.whiteCanCastleKingSide) castling += 'K';
+    if (fObj.whiteCanCastleQueenSide) castling += 'Q';
+    if (fObj.blackCanCastleKingSide) castling += 'k';
+    if (fObj.blackCanCastleQueenSide) castling += 'q';
+    if (!castling) castling = '-';
+
+    let ep = '-';
+    const rawEp = fObj.enPassantTargetSquare;
+    if (rawEp && rawEp !== '-') {
+        if (typeof rawEp === 'string' && /^[a-h][1-8]$/.test(rawEp)) {
+            ep = rawEp;
+        } else if (typeof rawEp === 'object' && typeof rawEp.col === 'number' && typeof rawEp.row === 'number') {
+            ep = String.fromCharCode(97 + rawEp.col) + (rawEp.row + 1);
+        }
+    }
+
+    const fen = `${fObj.piecePlacementString} ${active} ${castling} ${ep} ${fObj.halfMoveClock || 0} ${fObj.fullMoveNumber || 1}`;
+    const userColor = String(gs.userColor || '').toUpperCase().startsWith('B') ? 'b' : 'w';
+    const currentPlayer = String(gs.currentPlayer || '').toUpperCase().startsWith('B') ? 'b' : 'w';
+    const matchStatus = challengeState?.guess?.matchState?.status || 'playing';
+
+    return { boardCanvas, ctrl, rive, gs, fen, userColor, currentPlayer, matchStatus };
+}
+
+async function clickChessCanvasAt(boardCanvas, x, y) {
+    const opts = { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, view: window };
+    boardCanvas.dispatchEvent(new PointerEvent('pointerdown', { ...opts, buttons: 1, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+    boardCanvas.dispatchEvent(new MouseEvent('mousedown', opts));
+    boardCanvas.dispatchEvent(new PointerEvent('pointerup', { ...opts, buttons: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+    boardCanvas.dispatchEvent(new MouseEvent('mouseup', opts));
+    boardCanvas.dispatchEvent(new MouseEvent('click', opts));
+}
+
+function getChessBoardGeometry(ctx) {
+    const { boardCanvas, rive } = ctx;
+    const aw = rive?.artboard?.bounds ? (rive.artboard.bounds.maxX - rive.artboard.bounds.minX) : 405;
+    const ah = rive?.artboard?.bounds ? (rive.artboard.bounds.maxY - rive.artboard.bounds.minY) : 500;
+    const rect = boardCanvas.getBoundingClientRect();
+    const scale = Math.min(rect.width / aw, rect.height / ah);
+    const renderedW = aw * scale;
+    const renderedH = ah * scale;
+    const boardLeft = rect.left + (rect.width - renderedW) / 2;
+    const boardTop = rect.top + (rect.height - renderedH) / 2 + ((ah - aw) / 2) * scale;
+    const sqSize = renderedW / 8;
+    return { boardCanvas, boardLeft, boardTop, sqSize };
+}
+
+async function clickPromotionChoice(ctx, toSq, promo) {
+    const { boardCanvas, boardLeft, boardTop, sqSize } = getChessBoardGeometry(ctx);
+    const isBlack = ctx.userColor === 'b';
+    const file = toSq.charCodeAt(0) - 97;
+    const toCol = isBlack ? (7 - file) : file;
+
+    // Popover "PROMOÇÃO DE PEÃO" do Rive: 4 ícones (Dama, Torre, Bispo, Cavalo) logo abaixo da fileira de promoção
+    const promoOrder = ['q', 'r', 'b', 'n'];
+    const idx = Math.max(0, promoOrder.indexOf((promo || 'q').toLowerCase()));
+
+    const boxWidthCols = 4.2;
+    const boxLeftCol = Math.max(0.15, Math.min(8 - boxWidthCols - 0.15, (toCol + 0.5) - boxWidthCols / 2));
+    const iconX = boardLeft + (boxLeftCol + 0.58 + idx * 0.98) * sqSize;
+
+    // Tenta na altura principal dos ícones (~1.90 casas do topo) e, se o FEN não mudar, ajusta levemente (~1.72 casas)
+    for (const rowOffset of [1.90, 1.72]) {
+        const iconY = boardTop + rowOffset * sqSize;
+        await clickChessCanvasAt(boardCanvas, iconX, iconY);
+        await new Promise(r => setTimeout(r, 260));
+        const fresh = getChessMatchContext();
+        if (!fresh || fresh.fen !== ctx.fen || fresh.currentPlayer !== ctx.userColor) {
+            return true;
+        }
+    }
+    return false;
+}
+
+async function executeChessMatchMove(ctx, uci) {
+    const { boardCanvas, boardLeft, boardTop, sqSize } = getChessBoardGeometry(ctx);
+    const isBlack = ctx.userColor === 'b';
+
+    const clickSq = async (sq) => {
+        const file = sq.charCodeAt(0) - 97;
+        const rank = parseInt(sq[1], 10);
+        const col = isBlack ? (7 - file) : file;
+        const row = isBlack ? (rank - 1) : (8 - rank);
+        const x = boardLeft + (col + 0.5) * sqSize;
+        const y = boardTop + (row + 0.5) * sqSize;
+        await clickChessCanvasAt(boardCanvas, x, y);
+    };
+
+    const fromSq = uci.slice(0, 2);
+    const toSq = uci.slice(2, 4);
+    const promo = uci.length > 4 ? uci[4] : null;
+
+    // Se um popover de promoção já estiver aberto de uma tentativa anterior, tenta completá-lo primeiro
+    if (promo && window.chess_match_runtime.lastPromoPendingFen === ctx.fen) {
+        const completed = await clickPromotionChoice(ctx, toSq, promo);
+        if (completed) {
+            window.chess_match_runtime.lastPromoPendingFen = null;
+            return;
+        }
+    }
+
+    await clickSq(fromSq);
+    await new Promise(r => setTimeout(r, 180));
+    await clickSq(toSq);
+
+    if (promo) {
+        window.chess_match_runtime.lastPromoPendingFen = ctx.fen;
+        await new Promise(r => setTimeout(r, 320));
+        // Se abrir picker DOM de promoção, tenta clicar; caso contrário clica no ícone do popover Rive no canvas
+        const promoBtn = document.querySelector(`[data-test*="promotion-${promo}"], [data-test*="queen"], button[aria-label*="Dama" i], button[aria-label*="Queen" i]`);
+        if (promoBtn) {
+            promoBtn.click();
+            window.chess_match_runtime.lastPromoPendingFen = null;
+        } else {
+            const ok = await clickPromotionChoice(ctx, toSq, promo);
+            if (ok) {
+                window.chess_match_runtime.lastPromoPendingFen = null;
+            }
+        }
+    } else {
+        window.chess_match_runtime.lastPromoPendingFen = null;
+    }
+}
+
+async function tryClickPostMatchContinue() {
+    if (window.location.href.includes('/chess-pvp-matchmaking')) return false;
+    if (Date.now() - window.chess_match_runtime.lastPostMatchClickAt < 1500) return false;
+
+    const isClickable = (el) => {
+        if (!el || el.closest('#duo-tools-widget-container')) return false;
+        if (el.disabled || el.getAttribute('aria-disabled') === 'true') return false;
+        const rect = el.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+    };
+
+    let targetBtn = null;
+    const explicitSelectors = [
+        '[data-test="player-next"]',
+        '[data-test="cta-button"]',
+        '[data-test="continue-button"]',
+        '[data-test="chess-match-continue-button"]',
+    ];
+    for (const sel of explicitSelectors) {
+        const candidates = document.querySelectorAll(sel);
+        for (const el of candidates) {
+            if (isClickable(el)) {
+                targetBtn = el;
+                break;
+            }
+        }
+        if (targetBtn) break;
+    }
+
+    if (!targetBtn) {
+        const buttons = document.querySelectorAll('button, [role="button"]');
+        for (const el of buttons) {
+            if (!isClickable(el)) continue;
+            const testAttr = el.getAttribute('data-test') || '';
+            if (testAttr === 'quit-button' || testAttr.includes('undo') || testAttr.includes('redo')) continue;
+            const txt = (el.innerText || el.textContent || '').trim().toLowerCase();
+            if (txt === 'continuar' || txt === 'continue' || txt.startsWith('continuar ') || txt === 'voltar' || txt === 'back') {
+                targetBtn = el;
+                break;
+            }
+        }
+    }
+
+    if (!targetBtn) return false;
+    window.chess_match_runtime.lastPostMatchClickAt = Date.now();
+    targetBtn.click();
+    return true;
+}
+
+async function tryAutoStartNextChessMatchFromLobby() {
+    if (window.chess_match_runtime.isStartingMatch) return false;
+    if (window.location.href.includes('/chess-pvp-matchmaking')) return false;
+    if (Date.now() - window.chess_match_runtime.lastAutoStartAt < 4500) return false;
+
+    const playBtn = document.querySelector('[data-test="chess-match-play-button"]');
+    if (!playBtn || playBtn.disabled || playBtn.getAttribute('aria-disabled') === 'true') return false;
+    const rect = playBtn.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+
+    window.chess_match_runtime.isStartingMatch = true;
+    window.chess_match_runtime.lastAutoStartAt = Date.now();
+    try {
+        const oppKey = window.chess_match_config.opponent === 'anyone' ? 'anyone' : 'oscar';
+        const oppBtn = document.querySelector(`[data-test="chess-match-button-${oppKey}"]`);
+        if (oppBtn && !oppBtn.disabled && oppBtn.getAttribute('aria-disabled') !== 'true') {
+            oppBtn.click();
+            await new Promise(r => setTimeout(r, 250));
+        }
+
+        const freshPlayBtn = document.querySelector('[data-test="chess-match-play-button"]');
+        if (freshPlayBtn && !freshPlayBtn.disabled && freshPlayBtn.getAttribute('aria-disabled') !== 'true') {
+            publishChessMatchState({ statusKey: 'chess_stat_starting', statusArgs: [], statusType: '' });
+            window.log?.(`[Duo Tools] Auto-iniciando partida de xadrez (oponente: ${oppKey})`);
+            freshPlayBtn.click();
+            return true;
+        }
+    } finally {
+        window.chess_match_runtime.isStartingMatch = false;
+    }
+    return false;
+}
+
+async function runChessMatchStep(forceSingle = false) {
+    if (window.chess_match_runtime.isThinking) return;
+
+    const isMatchmaking = window.location.href.includes('/chess-pvp-matchmaking');
+    if (isMatchmaking) return;
+
+    const isLobbyPage = !!document.querySelector('[data-test="chess-match-play-button"]');
+    const path = window.location.pathname || '';
+    const isMatchUrl = /^\/chess-match(\/|$)/i.test(path) || path.includes('/chess-pvp');
+    const isMatchPage = !isLobbyPage && (
+        isMatchUrl
+        || !!document.querySelector('[data-test="challenge challenge-chessMatch"], [data-test="challenge challenge-chessPvpMatch"], [data-test^="challenge challenge-chess"]')
+    );
+    if (!isMatchPage) {
+        window.chess_match_runtime.lastPlayedFen = null;
+        if (forceSingle) {
+            publishChessMatchState({ statusKey: 'chess_stat_not_match', statusArgs: [], statusType: 'error' });
+        } else if (window.chess_match_config.autoStart) {
+            const started = await tryAutoStartNextChessMatchFromLobby();
+            if (!started && window.chess_match_config.enabled) {
+                publishChessMatchState({ statusKey: 'chess_stat_active', statusArgs: [], statusType: '' });
+            }
+        } else if (window.chess_match_config.enabled) {
+            publishChessMatchState({ statusKey: 'chess_stat_active', statusArgs: [], statusType: '' });
+        }
+        return;
+    }
+
+    const ctx = getChessMatchContext();
+    if (!ctx) {
+        window.chess_match_runtime.lastPlayedFen = null;
+        if (forceSingle) {
+            publishChessMatchState({ statusKey: 'chess_stat_not_match', statusArgs: [], statusType: 'error' });
+        } else if (window.chess_match_config.autoStart) {
+            await tryClickPostMatchContinue();
+        }
+        return;
+    }
+
+    if (ctx.matchStatus !== 'playing') {
+        // Nunca desativa o toggle automaticamente — apenas limpa lastPlayedFen para a próxima partida
+        window.chess_match_runtime.lastPlayedFen = null;
+        publishChessMatchState({ statusKey: 'chess_stat_ended', statusArgs: [], statusType: 'success' });
+        if (!forceSingle && window.chess_match_config.autoStart) {
+            await tryClickPostMatchContinue();
+        }
+        return;
+    }
+
+    if (!forceSingle && !window.chess_match_config.enabled) {
+        return;
+    }
+
+    if (ctx.currentPlayer !== ctx.userColor) {
+        window.chess_match_runtime.lastObservedFen = null;
+        window.chess_match_runtime.lastPlayedFen = null;
+        publishChessMatchState({ statusKey: 'chess_stat_wait_opponent', statusArgs: [], statusType: '' });
+        return;
+    }
+
+    // Detecta mudança de turno/FEN para aguardar a animação do lance do oponente e o tempo humano (se ativo)
+    if (window.chess_match_runtime.lastObservedFen !== ctx.fen) {
+        window.chess_match_runtime.lastObservedFen = ctx.fen;
+        window.chess_match_runtime.turnStartedAt = Date.now();
+        window.chess_match_runtime.plannedHumanDelayMs = computeHumanDelayMs(ctx.fen, window.chess_match_config);
+    }
+
+    if (!forceSingle) {
+        const requiredWaitMs = window.chess_match_config.humanMode
+            ? Math.max(450, window.chess_match_runtime.plannedHumanDelayMs || 450)
+            : 450;
+        if (Date.now() - window.chess_match_runtime.turnStartedAt < requiredWaitMs) {
+            if (window.chess_match_config.humanMode && requiredWaitMs > 650) {
+                publishChessMatchState({ isRunning: !!window.chess_match_config.enabled, statusKey: 'chess_stat_human_thinking', statusArgs: [], statusType: '' });
+            }
+            return;
+        }
+        if (window.chess_match_runtime.lastPlayedFen === ctx.fen) {
+            // Se já tentou jogar nesse FEN há menos de 2s, aguarda a resposta do tabuleiro;
+            // se passou de 2s e o FEN não mudou (clique perdido durante animação), tenta novamente.
+            if (Date.now() - window.chess_match_runtime.lastPlayedAt < 2000) {
+                return;
+            }
+            window.chess_match_runtime.lastPlayedFen = null;
+        }
+    }
+
+    window.chess_match_runtime.isThinking = true;
+    try {
+        publishChessMatchState({ isRunning: !!window.chess_match_config.enabled, statusKey: 'chess_stat_thinking', statusArgs: [], statusType: '' });
+        await new Promise(r => setTimeout(r, 30));
+
+        const params = getChessSearchParams(window.chess_match_config.strength);
+        const result = findBestChessMove(ctx.fen, params);
+        if (!result || !result.uci) {
+            publishChessMatchState({ isRunning: !!window.chess_match_config.enabled, statusKey: 'chess_stat_ended', statusArgs: [], statusType: 'success' });
+            return;
+        }
+
+        const formatted = `${result.uci.slice(0, 2)} → ${result.uci.slice(2, 4)}`;
+        window.chess_match_runtime.lastPlayedFen = ctx.fen;
+        window.chess_match_runtime.lastPlayedAt = Date.now();
+        window.log(`[Duo Tools] Xadrez Bot (${window.chess_match_config.strength}, d=${result.depth}, score=${result.score}): ${result.uci}`);
+        await executeChessMatchMove(ctx, result.uci);
+        publishChessMatchState({
+            statusKey: 'chess_stat_played',
+            statusArgs: [formatted],
+            statusType: 'success'
+        });
+    } catch (err) {
+        window.chess_match_runtime.lastPlayedFen = null;
+        if (window.logError) window.logError('chess_match_bot', err?.message || String(err), err?.stack);
+    } finally {
+        window.chess_match_runtime.isThinking = false;
+    }
+}
+
+setInterval(() => {
+    if (!window.chess_match_config?.enabled && !window.chess_match_config?.autoStart) return;
+    runChessMatchStep(false);
+}, 550);
+
+document.addEventListener("start_chess_match", (e) => {
+    const data = e.detail?.data || {};
+    if (data.strength) window.chess_match_config.strength = data.strength;
+    if (data.autoStart !== undefined) window.chess_match_config.autoStart = !!data.autoStart;
+    if (data.opponent === 'oscar' || data.opponent === 'anyone') window.chess_match_config.opponent = data.opponent;
+    if (data.humanMode !== undefined) window.chess_match_config.humanMode = !!data.humanMode;
+    if (data.humanMaxSec !== undefined) window.chess_match_config.humanMaxSec = Math.min(30, Math.max(1, Number(data.humanMaxSec) || 5));
+    window.chess_match_config.enabled = true;
+    window.chess_match_runtime.lastPlayedFen = null;
+    window.chess_match_runtime.lastPublishedKey = null;
+    publishChessMatchState({ isRunning: true, statusKey: 'chess_stat_active', statusArgs: [], statusType: '' });
+    runChessMatchStep(false);
+});
+
+document.addEventListener("stop_chess_match", () => {
+    window.chess_match_config.enabled = false;
+    window.chess_match_runtime.isThinking = false;
+    window.chess_match_runtime.lastPublishedKey = null;
+    publishChessMatchState({ isRunning: false, statusKey: 'chess_stat_stopped', statusArgs: [], statusType: '' });
+});
+
+document.addEventListener("play_best_chess_move", (e) => {
+    const data = e.detail?.data || {};
+    if (data.strength) window.chess_match_config.strength = data.strength;
+    window.chess_match_runtime.lastPlayedFen = null;
+    window.chess_match_runtime.lastPublishedKey = null;
+    runChessMatchStep(true);
+});
+
+document.addEventListener("update_chess_match_config", (e) => {
+    const data = e.detail?.data || {};
+    if (data.strength) window.chess_match_config.strength = data.strength;
+    if (data.enabled !== undefined) window.chess_match_config.enabled = !!data.enabled;
+    if (data.autoStart !== undefined) window.chess_match_config.autoStart = !!data.autoStart;
+    if (data.opponent === 'oscar' || data.opponent === 'anyone') window.chess_match_config.opponent = data.opponent;
+    if (data.humanMode !== undefined) {
+        window.chess_match_config.humanMode = !!data.humanMode;
+        if (window.chess_match_runtime.lastObservedFen) {
+            window.chess_match_runtime.plannedHumanDelayMs = computeHumanDelayMs(window.chess_match_runtime.lastObservedFen, window.chess_match_config);
+        }
+    }
+    if (data.humanMaxSec !== undefined) {
+        window.chess_match_config.humanMaxSec = Math.min(30, Math.max(1, Number(data.humanMaxSec) || 5));
+        if (window.chess_match_runtime.lastObservedFen && window.chess_match_config.humanMode) {
+            window.chess_match_runtime.plannedHumanDelayMs = computeHumanDelayMs(window.chess_match_runtime.lastObservedFen, window.chess_match_config);
+        }
+    }
+    if (window.chess_match_config.autoStart && !window.chess_match_runtime.isThinking) {
+        runChessMatchStep(false);
+    }
 });
 // Inicia: pede o extension_id para o content-script.js
 window.dispatchEvent(new CustomEvent("get_extension_id", { detail: null }));

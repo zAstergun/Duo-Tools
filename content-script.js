@@ -97,6 +97,44 @@
       return true;
     }
 
+    if (message.action === 'start_chess_match') {
+      sendCustomEvent('start_chess_match', {
+        strength: message.strength,
+        autoStart: message.autoStart,
+        opponent: message.opponent,
+        humanMode: message.humanMode,
+        humanMaxSec: message.humanMaxSec,
+        autoPlay: true,
+      });
+      sendResponse({ ok: true });
+      return true;
+    }
+
+    if (message.action === 'stop_chess_match') {
+      sendCustomEvent('stop_chess_match');
+      sendResponse({ ok: true });
+      return true;
+    }
+
+    if (message.action === 'play_best_chess_move') {
+      sendCustomEvent('play_best_chess_move', { strength: message.strength });
+      sendResponse({ ok: true });
+      return true;
+    }
+
+    if (message.action === 'update_chess_match_config') {
+      sendCustomEvent('update_chess_match_config', {
+        strength: message.strength,
+        enabled: message.enabled,
+        autoStart: message.autoStart,
+        opponent: message.opponent,
+        humanMode: message.humanMode,
+        humanMaxSec: message.humanMaxSec,
+      });
+      sendResponse({ ok: true });
+      return true;
+    }
+
     if (message.action === 'toggle_widget_visibility') {
       if (message.enabled) {
         createWidget();
@@ -165,6 +203,30 @@
     }
     if (event.data?.type === 'UPDATE_AUTO_SEQ_CONFIG') {
       sendCustomEvent('update_auto_seq_config', event.data.config || {});
+    }
+    if (event.data?.type === 'START_CHESS_MATCH') {
+      sendCustomEvent('start_chess_match', {
+        strength: event.data.strength,
+        autoStart: event.data.autoStart,
+        opponent: event.data.opponent,
+        humanMode: event.data.humanMode,
+        humanMaxSec: event.data.humanMaxSec,
+        autoPlay: true,
+      });
+    }
+    if (event.data?.type === 'STOP_CHESS_MATCH') {
+      sendCustomEvent('stop_chess_match');
+    }
+    if (event.data?.type === 'PLAY_BEST_CHESS_MOVE') {
+      sendCustomEvent('play_best_chess_move', { strength: event.data.strength });
+    }
+    if (event.data?.type === 'UPDATE_CHESS_MATCH_CONFIG') {
+      sendCustomEvent('update_chess_match_config', event.data.config || {});
+    }
+    if (event.data?.source === 'duo-tools-chess-status') {
+      try {
+        chrome.storage.local.set({ chessMatchState: event.data.chessState || {} }).catch(() => {});
+      } catch (e) {}
     }
     if (event.data?.source === 'duo-tools-seq-progress') {
       const updates = {};
@@ -292,7 +354,7 @@
 
     // Lê estado inicial (sem paywall — tudo liberado)
     try {
-      chrome.storage.local.get(['skillPathEnabled', 'solver_delay', 'autoSeqConfig', 'autoSeqState'], (response) => {
+      chrome.storage.local.get(['skillPathEnabled', 'solver_delay', 'autoSeqConfig', 'autoSeqState', 'chessMatchConfig', 'chessMatchState'], (response) => {
         if (chrome.runtime.lastError || !response) return;
         const isEnabled = Boolean(response['skillPathEnabled']);
         const delay = typeof response['solver_delay'] === 'number' ? response['solver_delay'] : 500;
@@ -306,7 +368,9 @@
           isEnabled,
           delay,
           autoSeqConfig: response['autoSeqConfig'] || {},
-          autoSeqState: response['autoSeqState'] || {}
+          autoSeqState: response['autoSeqState'] || {},
+          chessMatchConfig: response['chessMatchConfig'] || {},
+          chessMatchState: response['chessMatchState'] || {}
         });
       });
     } catch (e) {}
@@ -332,6 +396,9 @@
       }
       if (changes.autoSeqState && changes.autoSeqState.newValue) {
         sendCustomEvent('update_auto_seq_state', changes.autoSeqState.newValue);
+      }
+      if (changes.chessMatchConfig && changes.chessMatchConfig.newValue) {
+        sendCustomEvent('update_chess_match_config', changes.chessMatchConfig.newValue);
       }
     }
   });
