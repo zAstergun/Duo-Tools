@@ -128,6 +128,7 @@ const AUDIO_NODE_TYPES = ['duo_radio', 'audio', 'listen', 'podcast', 'radio', 'd
 
 function getNodeLessonType(metaType) {
     if (metaType === 'story') return 'story';
+    if (metaType === 'chess_match') return 'chess_match';
     if (AUDIO_NODE_TYPES.includes(metaType?.toLowerCase?.())) return 'audio';
     return 'lesson';
 }
@@ -664,33 +665,7 @@ function scheduleNextLessonInSequence() {
     let attempts = 0;
     const findNextInterval = setInterval(() => {
         if (!window.auto_seq_state.isRunning) {
-            // 2b. Abrir automaticamente baús desbloqueados na seção antes de escolher a próxima lição
-        for (const unit of unitElements) {
-            const skillNodes = [...(unit?.querySelector("div")?.children || [])];
-            for (const skill_node of skillNodes) {
-                const meta = getSkillMetadata(skill_node);
-                const btn = skill_node.querySelector('button:not([disabled])');
-                const isChestMeta = meta && meta.type === "chest" && meta.state !== "locked" && meta.state !== "passed" && meta.state !== "completed" && meta.state !== "gold" && meta.state !== "legendary";
-                const aria = btn?.getAttribute('aria-label')?.toLowerCase() || "";
-                const isChestAria = btn && (aria.includes('abrir baú') || aria.includes('open chest'));
-                if ((isChestMeta || isChestAria) && btn && btn.getAttribute('aria-disabled') !== 'true') {
-                    window.log("[Duo Tools] Baú desbloqueado encontrado na sequência! Abrindo automaticamente...");
-                    try {
-                        const fiber = window.ru?.ReactFiber(btn);
-                        if (fiber?.memoizedProps?.onClick) {
-                            fiber.memoizedProps.onClick(new MouseEvent('click', { bubbles: true }));
-                        } else {
-                            btn.click();
-                        }
-                    } catch (_) {
-                        btn.click();
-                    }
-                    return; // Aguarda o próximo tick para pegar a lição recém-desbloqueada
-                }
-            }
-        }
-
-        clearInterval(findNextInterval);
+            clearInterval(findNextInterval);
             return;
         }
         attempts++;
@@ -761,7 +736,6 @@ function scheduleNextLessonInSequence() {
             }
         }
 
-        clearInterval(findNextInterval);
         let validNodes = [];
         
         unitElements.forEach(unit => {
@@ -777,6 +751,7 @@ function scheduleNextLessonInSequence() {
         });
 
         if (validNodes.length === 0) {
+            clearInterval(findNextInterval);
             window.auto_seq_config.enabled = false;
             updateAutoSeqState({ isRunning: false, completed: true, statusText: "🛑 Nenhuma lição disponível na seção.", statusKey: "seq_stat_err_empty", statusArgs: [], statusType: "warning" });
             return;
@@ -810,6 +785,7 @@ function scheduleNextLessonInSequence() {
                 if (!targetLesson) {
                     const supportsLegendary = validNodes.some(item => !item.meta.type?.startsWith("chess_") && item.meta.hasLevelReview !== false);
                     if (!supportsLegendary || checkTitanComplete(validNodes)) {
+                        clearInterval(findNextInterval);
                         window.log("[Duo Tools] Todos os nós da seção já são Titã/Lendário ou concluídos!");
                         window.auto_seq_config.enabled = false;
                         updateAutoSeqState({ isRunning: false, completed: true, statusText: "🏆 Toda a seção já é Titã!", statusKey: "seq_stat_section_finished", statusArgs: [], statusType: "success" });
@@ -824,6 +800,7 @@ function scheduleNextLessonInSequence() {
 
         // 5. Parar se alcançou a última lição possível da seção atual
         if (!targetLesson) {
+            clearInterval(findNextInterval);
             window.log("[Duo Tools] Última lição da seção alcançada. Não há mais lições disponíveis na seção atual.");
             const allTitan = checkTitanComplete(validNodes);
             const finishMsg = allTitan
@@ -837,8 +814,25 @@ function scheduleNextLessonInSequence() {
             return;
         }
 
+        // Evita reabrir imediatamente o mesmo nó que acabou de ser concluído enquanto o React ainda sincroniza o state para "passed"
+        const lastOpened = window._lastSeqOpenedLesson;
+        if (
+            targetLesson
+            && !isLegendaryAttempt
+            && lastOpened?.fromCompletion
+            && lastOpened.id
+            && targetLesson.meta?.id === lastOpened.id
+            && targetLesson.meta?.state === "active"
+            && (Date.now() - (lastOpened.completedAt || 0) < 6000)
+        ) {
+            return;
+        }
+
+        clearInterval(findNextInterval);
+
         // 6. Clicar e iniciar a próxima lição
-        window.log(`[Duo Tools] Abrindo lição em sequência (${isLegendaryAttempt ? "Titã" : "Normal"})...`);
+        window._lastSeqOpenedLesson = { id: targetLesson.meta?.id || null, at: Date.now(), fromCompletion: false };
+        window.log(`[Duo Tools] Abrindo lição em sequência (${isLegendaryAttempt ? "Titã" : "Normal"}): ${targetLesson.meta?.id || targetLesson.meta?.type}`);
         const progressText = window.auto_seq_config.finishSection ? `⚡ Abrindo próxima lição (Até o fim da seção)...` : `⚡ Abrindo lição ${window.auto_seq_state.current + 1} de ${window.auto_seq_state.target}...`;
         const progKey = window.auto_seq_config.finishSection ? "seq_stat_opening_section" : "seq_stat_opening";
         const progArgs = window.auto_seq_config.finishSection ? [] : [window.auto_seq_state.current + 1, window.auto_seq_state.target];
@@ -869,6 +863,7 @@ document.addEventListener("start_auto_sequence", (e) => {
     const target = finishSection ? 999 : parseInt(data.target || window.auto_seq_config.target || 3, 10);
     const legendary = data.legendary !== undefined ? !!data.legendary : !!window.auto_seq_config.legendary;
     window.auto_seq_config = { enabled: true, target, legendary, finishSection };
+    window._lastSeqOpenedLesson = null;
     updateAutoSeqState({ isRunning: true, current: 0, target, legendary, finishSection, completed: false, statusText: finishSection ? "⚡ Buscando até o fim da seção..." : "⚡ Buscando próxima lição...", statusKey: finishSection ? "seq_stat_searching_section" : "seq_stat_searching", statusArgs: [], statusType: "" });
     window.log("[Duo Tools] Sequência automática iniciada via comando! Meta:", target, "Titã:", legendary, "Finalizar Seção:", finishSection);
     
@@ -893,6 +888,12 @@ document.addEventListener("stop_auto_sequence", () => {
     if (window.ds) {
         window.ds.end();
         window.ds = null;
+    }
+    window._lastSeqOpenedLesson = null;
+    if (window.chess_match_runtime?.autoEnabledBySequence) {
+        window.chess_match_config.enabled = false;
+        window.chess_match_runtime.autoEnabledBySequence = false;
+        publishChessMatchState({ isRunning: false, statusKey: 'chess_stat_stopped', statusArgs: [], statusType: '' }, false);
     }
     updateAutoSeqState({ isRunning: false, current: 0, completed: false, statusText: "🛑 Sequência parada pelo usuário.", statusKey: "seq_stat_stopped", statusArgs: [], statusType: "" });
     window.log("[Duo Tools] Sequência automática cancelada.");
@@ -929,6 +930,10 @@ document.addEventListener("audio_node_skipped", () => {
 
 document.addEventListener("lesson_completed_transition", () => {
     if (!window.auto_seq_state.isRunning || !window.auto_seq_config.enabled) return;
+    if (window._lastSeqOpenedLesson) {
+        window._lastSeqOpenedLesson.fromCompletion = true;
+        window._lastSeqOpenedLesson.completedAt = Date.now();
+    }
     window.log("[Duo Tools] Conclusão de exercício detectada! Verificando progresso da sequência automática...");
     
     window.auto_seq_state.current = (window.auto_seq_state.current || 0) + 1;
@@ -961,6 +966,7 @@ window.chess_match_runtime = {
     lastAutoStartAt: 0,
     lastPostMatchClickAt: 0,
     isStartingMatch: false,
+    autoEnabledBySequence: false,
 };
 
 function getRemainingChessClockSeconds() {
@@ -1022,16 +1028,20 @@ function computeHumanDelayMs(fen, cfg) {
     return Math.max(450, Math.round(minMs + r * (maxMs - minMs)));
 }
 
-function publishChessMatchState(updates) {
-    const sig = `${updates.statusKey || ''}|${(updates.statusArgs || []).join(',')}`;
-    if (sig === window.chess_match_runtime.lastPublishedKey && updates.isRunning === undefined) {
+function publishChessMatchState(updates, syncEnabled) {
+    const sig = `${updates.statusKey || ''}|${(updates.statusArgs || []).join(',')}|${syncEnabled ?? ''}`;
+    if (sig === window.chess_match_runtime.lastPublishedKey && updates.isRunning === undefined && syncEnabled === undefined) {
         return;
     }
     window.chess_match_runtime.lastPublishedKey = sig;
-    window.postMessage({
+    const msg = {
         source: 'duo-tools-chess-status',
         chessState: { ...updates, timestamp: Date.now() }
-    }, '*');
+    };
+    if (syncEnabled !== undefined) {
+        msg.syncEnabled = !!syncEnabled;
+    }
+    window.postMessage(msg, '*');
 }
 
 function getChessSearchParams(strength) {
@@ -1330,21 +1340,28 @@ async function runChessMatchStep(forceSingle = false) {
     }
 
     const ctx = getChessMatchContext();
+    const shouldAutoAdvancePostMatch = !!(window.chess_match_config.autoStart || (window.auto_seq_config?.enabled && window.auto_seq_state?.isRunning));
     if (!ctx) {
         window.chess_match_runtime.lastPlayedFen = null;
         if (forceSingle) {
             publishChessMatchState({ statusKey: 'chess_stat_not_match', statusArgs: [], statusType: 'error' });
-        } else if (window.chess_match_config.autoStart) {
+        } else if (shouldAutoAdvancePostMatch) {
             await tryClickPostMatchContinue();
         }
         return;
     }
 
     if (ctx.matchStatus !== 'playing') {
-        // Nunca desativa o toggle automaticamente — apenas limpa lastPlayedFen para a próxima partida
+        // Nunca desativa o toggle manualmente do usuário; só desativa se foi ativado pela Sequência Automática
         window.chess_match_runtime.lastPlayedFen = null;
-        publishChessMatchState({ statusKey: 'chess_stat_ended', statusArgs: [], statusType: 'success' });
-        if (!forceSingle && window.chess_match_config.autoStart) {
+        if (window.chess_match_runtime.autoEnabledBySequence) {
+            window.chess_match_config.enabled = false;
+            window.chess_match_runtime.autoEnabledBySequence = false;
+            publishChessMatchState({ isRunning: false, statusKey: 'chess_stat_ended', statusArgs: [], statusType: 'success' }, false);
+        } else {
+            publishChessMatchState({ statusKey: 'chess_stat_ended', statusArgs: [], statusType: 'success' });
+        }
+        if (!forceSingle && shouldAutoAdvancePostMatch) {
             await tryClickPostMatchContinue();
         }
         return;
@@ -1419,7 +1436,24 @@ async function runChessMatchStep(forceSingle = false) {
 }
 
 setInterval(() => {
-    if (!window.chess_match_config?.enabled && !window.chess_match_config?.autoStart) return;
+    const seqActive = !!(window.auto_seq_config?.enabled && window.auto_seq_state?.isRunning);
+    const inOscarMatch = /^\/chess-match(\/|$)/i.test(window.location.pathname || '')
+        || !!document.querySelector('[data-test="challenge challenge-chessMatch"]');
+
+    if (seqActive && inOscarMatch) {
+        if (!window.chess_match_config.enabled) {
+            window.chess_match_config.enabled = true;
+            window.chess_match_runtime.autoEnabledBySequence = true;
+            window.chess_match_runtime.lastPlayedFen = null;
+            publishChessMatchState({ isRunning: true, statusKey: 'chess_stat_active', statusArgs: [], statusType: '' }, true);
+        }
+    } else if (!inOscarMatch && window.chess_match_runtime.autoEnabledBySequence) {
+        window.chess_match_config.enabled = false;
+        window.chess_match_runtime.autoEnabledBySequence = false;
+        publishChessMatchState({ isRunning: false, statusKey: 'chess_stat_stopped', statusArgs: [], statusType: '' }, false);
+    }
+
+    if (!window.chess_match_config?.enabled && !window.chess_match_config?.autoStart && !(seqActive && inOscarMatch)) return;
     runChessMatchStep(false);
 }, 550);
 

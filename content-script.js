@@ -226,6 +226,14 @@
     if (event.data?.source === 'duo-tools-chess-status') {
       try {
         chrome.storage.local.set({ chessMatchState: event.data.chessState || {} }).catch(() => {});
+        if (event.data.syncEnabled !== undefined) {
+          chrome.storage.local.get(['chessMatchConfig'], (res) => {
+            const cur = res.chessMatchConfig || {};
+            if (!!cur.enabled !== !!event.data.syncEnabled) {
+              chrome.storage.local.set({ chessMatchConfig: { ...cur, enabled: !!event.data.syncEnabled } }).catch(() => {});
+            }
+          });
+        }
       } catch (e) {}
     }
     if (event.data?.source === 'duo-tools-seq-progress') {
@@ -529,7 +537,7 @@
       return;
     }
     const currentUrl = document.location.href;
-    const isLessonUrl = currentUrl.includes('/lesson') || currentUrl.includes('/practice') || currentUrl.includes('/story') || currentUrl.includes('/legendary') || currentUrl.includes('/unit-test') || currentUrl.includes('/checkpoint') || currentUrl.includes('/placement');
+    const isLessonUrl = currentUrl.includes('/lesson') || currentUrl.includes('/practice') || currentUrl.includes('/story') || currentUrl.includes('/legendary') || currentUrl.includes('/unit-test') || currentUrl.includes('/checkpoint') || currentUrl.includes('/placement') || currentUrl.includes('/chess-match');
     const isMapOrMenu = !isLessonUrl || currentUrl.includes('/learn') || currentUrl.includes('/leaderboard') || currentUrl.includes('/profile') || currentUrl.includes('/shop') || currentUrl.endsWith('.com/') || currentUrl.endsWith('.com');
     
     if (isLessonUrl) {

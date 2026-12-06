@@ -402,6 +402,13 @@ chrome.storage.onChanged.addListener((changes, area) => {
       }
     }
   }
+  if (area === 'local' && changes.chessMatchConfig?.newValue) {
+    const ccfg = changes.chessMatchConfig.newValue;
+    if (chessMatchToggle && chessMatchToggle.checked !== !!ccfg.enabled) {
+      chessMatchToggle.checked = !!ccfg.enabled;
+      updateStatusLine();
+    }
+  }
   if (area === 'local' && changes.chessMatchState) {
     const cst = changes.chessMatchState.newValue;
     if (cst) {
@@ -1038,7 +1045,21 @@ function setupThemedTooltips() {
     tooltipEl.style.top = `${Math.round(top)}px`;
   };
 
+  const hideNow = () => {
+    if (hideTimer) {
+      clearTimeout(hideTimer);
+      hideTimer = null;
+    }
+    activeTarget = null;
+    tooltipEl.classList.remove('is-visible');
+    tooltipEl.setAttribute('aria-hidden', 'true');
+  };
+
   const showTooltip = (target) => {
+    if (document.querySelector('.chess-dropdown.is-open')) {
+      hideNow();
+      return;
+    }
     const key = target.getAttribute('data-tip-key');
     if (!key) return;
     const text = i18n[currentLang]?.[key] || i18n['pt-BR']?.[key];
@@ -1058,16 +1079,17 @@ function setupThemedTooltips() {
 
   const hideTooltip = (target) => {
     if (target && activeTarget && target !== activeTarget) return;
-    hideTimer = setTimeout(() => {
-      activeTarget = null;
-      tooltipEl.classList.remove('is-visible');
-      tooltipEl.setAttribute('aria-hidden', 'true');
-    }, 60);
+    hideTimer = setTimeout(hideNow, 60);
   };
 
   document.querySelectorAll('[data-tip-key]').forEach((el) => {
     el.addEventListener('mouseenter', () => showTooltip(el));
     el.addEventListener('mouseleave', () => hideTooltip(el));
+  });
+
+  document.querySelectorAll('.chess-dropdown__trigger').forEach((btn) => {
+    btn.addEventListener('mousedown', hideNow);
+    btn.addEventListener('click', hideNow);
   });
 
   window.addEventListener('scroll', () => {

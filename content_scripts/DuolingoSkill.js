@@ -19,13 +19,16 @@ export default class DuolingoSkill {
         this.is_final_level = is_final_level;
 
         try {
-            const btn = this.skill_node.children[0];
-            if (btn) {
-                const fiber = window.ru?.ReactFiber(btn);
-                if (fiber?.memoizedProps?.onClick) {
-                    fiber.memoizedProps.onClick(new MouseEvent('click', { bubbles: true }));
-                } else {
-                    btn.click();
+            const alreadyOpenPopover = this.skill_node?.querySelector('a[href*="/lesson"]:not([href*="/test"]), a[href*="/practice"], a[href*="/story"], a[href*="/legendary"], a[href*="/chess"]');
+            if (!alreadyOpenPopover) {
+                const btn = this.skill_node?.querySelector('button') || this.skill_node?.children?.[0];
+                if (btn) {
+                    const fiber = window.ru?.ReactFiber(btn);
+                    if (fiber?.memoizedProps?.onClick) {
+                        fiber.memoizedProps.onClick(new MouseEvent('click', { bubbles: true }));
+                    } else {
+                        btn.click();
+                    }
                 }
             }
         } catch (e) {
@@ -42,9 +45,12 @@ export default class DuolingoSkill {
                 if (legBtn) return legBtn;
             }
 
-            // Busca estrutural independente de idioma (popover dentro do próprio nó ou na trilha)
-            const structuralBtn = this.skill_node?.querySelector('a[href*="/lesson"]:not([href*="/test"]), a[href*="/practice"], a[href*="/story"], a[href*="/legendary"]')
-                || document.querySelector('[data-test="skill-path"] a[data-test*="skill-path-state-"]:not([data-test*="unit_test"])')
+            // Busca estrutural prioritária DENTRO do próprio nó alvo (evita clicar no popover de outro nó)
+            const localBtn = this.skill_node?.querySelector('a[href*="/lesson"]:not([href*="/test"]), a[href*="/practice"], a[href*="/story"], a[href*="/legendary"], a[href*="/chess"]')
+                || this.skill_node?.querySelector('a[data-test*="skill-path-state-"]:not([data-test*="unit_test"])');
+            if (localBtn) return localBtn;
+
+            const structuralBtn = document.querySelector('#overlays [data-test="start-button"], #overlays [data-test="lesson-button"], #overlays [data-test="practice-node-button"]')
                 || document.querySelector('[data-test="start-button"]')
                 || document.querySelector('[data-test="lesson-button"]')
                 || document.querySelector('[data-test="audio-lesson-button"]')
@@ -56,11 +62,13 @@ export default class DuolingoSkill {
                 || (start_button_selector ? document.querySelector(start_button_selector) : null);
             if (structuralBtn) return structuralBtn;
 
-            // Fallback por texto apenas se nenhum seletor estrutural existir
-            return Array.from(document.querySelectorAll('button, a[href]')).find(b => {
+            // Fallback por texto apenas dentro do próprio nó ou em overlays (nunca em outros nós da trilha)
+            const searchScope = this.skill_node || document;
+            return Array.from(searchScope.querySelectorAll('button, a[href]')).find(b => {
                 if (b.closest('nav') || b.closest('[data-test="left-sidebar"]') || b.getAttribute('data-test')?.endsWith('-nav')) return false;
+                if (b.getAttribute('data-test')?.includes('skill-path-level-')) return false;
                 const txt = b.textContent?.trim().toLowerCase() || "";
-                return txt === "iniciar" || txt === "start" || txt.includes("começar") || txt.includes("praticar") || txt.includes("ouvir") || txt.includes("escuta") || txt.includes("listen") || txt.includes("ler") || txt.includes("read") || txt.includes("escuchar") || txt.includes("écouter");
+                return txt.includes("iniciar") || txt === "start" || txt.includes("start ") || txt.includes("começar") || txt.includes("praticar") || txt.includes("jogar") || txt.includes("play") || txt.includes("ouvir") || txt.includes("escuta") || txt.includes("listen") || txt.includes("ler") || txt.includes("read") || txt.includes("escuchar") || txt.includes("écouter");
             });
         };
 
@@ -141,7 +149,11 @@ export default class DuolingoSkill {
         setTimeout(clickStartButtons, 650);
         setTimeout(clickStartButtons, 1200);
 
-        if (this.type === "lesson") {
+        if (this.type === "chess_match") {
+            // Partida com Óscar: o Bot de Xadrez assume quando entrar em /chess-match
+            window.ds = null;
+            return;
+        } else if (this.type === "lesson") {
             setTimeout(() => {
                 this.state_machine = setInterval(this.complete_challenge, window.solver_delay);
             }, 3500);

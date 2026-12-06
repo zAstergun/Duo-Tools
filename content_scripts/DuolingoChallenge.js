@@ -57,9 +57,20 @@ export default class DuolingoChallenge {
 
     get_challenge_internals = () => {
         const challenge_elem = window.ru.ReactFiber(document.querySelector('[data-test="challenge-header"]'));
-        if (challenge_elem) {
-            return challenge_elem?.memoizedProps?.children?.props;
+        if (challenge_elem?.memoizedProps?.children?.props?.challenge) {
+            return challenge_elem.memoizedProps.children.props;
         }
+        const ch = document.querySelector('[data-test^="challenge challenge-"]');
+        if (ch) {
+            let f = window.ru.ReactFiber(ch);
+            for (let i = 0; i < 16 && f; i++) {
+                if (f.memoizedProps?.challenge) {
+                    return f.memoizedProps;
+                }
+                f = f.return;
+            }
+        }
+        return challenge_elem?.memoizedProps?.children?.props;
     };
 
     async solve () {
@@ -77,7 +88,11 @@ export default class DuolingoChallenge {
         }
 
         if (autolingo.challenge_node?.chessPuzzleInfo) {
-            await autolingo.solve_chess();
+            try {
+                await autolingo.solve_chess();
+            } finally {
+                if (window.autolingo) window.autolingo.solving = false;
+            }
             return;
         }
 
@@ -196,7 +211,16 @@ export default class DuolingoChallenge {
     async solve_chess () {
         const node = autolingo.challenge_node || {};
         const info = node.chessPuzzleInfo;
-        const moveLine = info?.correctMoves?.[0];
+        let moveLine = info?.correctMoves?.[0];
+        if (!moveLine && info?.moveEvaluationsForPositions) {
+            for (const posMoves of Object.values(info.moveEvaluationsForPositions)) {
+                const correctEntry = Array.isArray(posMoves) && posMoves.find(m => m?.moveCorrectness === 'correct' && m?.move);
+                if (correctEntry) {
+                    moveLine = correctEntry.move;
+                    break;
+                }
+            }
+        }
         if (!moveLine) {
             window.log("[Duo Tools] Xadrez: correctMoves não encontrado.");
             return;
@@ -223,24 +247,26 @@ export default class DuolingoChallenge {
         };
 
         const boardCanvas = findBoardCanvas();
-        const searchAnchor = boardCanvas || challengeEl;
+        const anchors = [boardCanvas, challengeEl].filter(Boolean);
 
         // Estratégia principal: envia o estado resolvido diretamente via React onChange do componente de xadrez
         try {
-            let f = window.ru?.ReactFiber(searchAnchor);
-            for (let i = 0; i < 12 && f; i++) {
-                const mp = f.memoizedProps;
-                if (mp && typeof mp.onChange === 'function' && (mp.gradeMove || mp.challenge?.chessPuzzleInfo)) {
-                    mp.onChange({
-                        boardFen: node.fen || '8/8/8/8/8/8/8/8 w - - 0 1',
-                        completedMoveCount: moves.length,
-                        gradingState: { type: 'correct' },
-                        mistakeCount: 0,
-                        moveHistory: moves
-                    });
-                    return;
+            for (const anchor of anchors) {
+                let f = window.ru?.ReactFiber(anchor);
+                for (let i = 0; i < 24 && f; i++) {
+                    const mp = f.memoizedProps;
+                    if (mp && typeof mp.onChange === 'function' && (mp.gradeMove || mp.challenge?.chessPuzzleInfo)) {
+                        mp.onChange({
+                            boardFen: node.fen || '8/8/8/8/8/8/8/8 w - - 0 1',
+                            completedMoveCount: moves.length,
+                            gradingState: { type: 'correct' },
+                            mistakeCount: 0,
+                            moveHistory: moves
+                        });
+                        return;
+                    }
+                    f = f.return;
                 }
-                f = f.return;
             }
         } catch (e) {
             window.log("[Duo Tools] Xadrez fallback canvas:", e?.message);
