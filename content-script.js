@@ -277,17 +277,19 @@
         patchMode: 1  // Patch mode 1: gold_subscription + hasPlus
       });
 
-      if (response && response.ok && response.patched) {
+      if (response && response.ok) {
         window.postMessage({
           source: 'duo-tools-patched',
           url: url,
-          patched: response.patched
+          changed: !!response.changed,
+          patched: response.patched || null
         }, '*');
       } else {
         // Devolve null para que o page-patch.js injete o original
         window.postMessage({
           source: 'duo-tools-patched',
           url: url,
+          changed: false,
           patched: null
         }, '*');
       }

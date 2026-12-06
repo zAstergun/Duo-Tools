@@ -549,7 +549,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (!resp.ok) throw new Error('fetch failed ' + resp.status);
         const original = await resp.text();
         const patched = applyPatchesBg(url, original, mode);
-        sendResponse({ ok: true, patched });
+        const changed = typeof patched === 'string' && patched !== original;
+        sendResponse({ ok: true, changed, patched: changed ? patched : null });
       } catch (err) {
         sendResponse({ ok: false, error: String(err) });
       }
@@ -691,11 +692,11 @@ function applyPatchesBg(url, code, PATCH_MODE = 1) {
 function patchApp(code, SPEECH_PATCH_ENABLED = true) {
   code = code.replace(
     /([A-Za-z_$][\w$]*)\s*=\s*e\s*=>\s*e\.items(?!\s*[.\[(])\s*(?=[,;)}]|$)/g,
-    `$1=e=>({...e.items,inventory:{...e.items.inventory,gold_subscription:{itemName:"gold_subscription",subscriptionInfo:{vendor:"STRIPE",renewing:true,isFamilyPlan:true,expectedExpiration:9999999999000}}}})`
+    `$1=e=>e?.items?({...e.items,inventory:{...(e.items.inventory||{}),gold_subscription:{itemName:"gold_subscription",subscriptionInfo:{vendor:"STRIPE",renewing:true,isFamilyPlan:true,expectedExpiration:9999999999000}}}}):e?.items`
   );
   code = code.replace(
     /([A-Za-z_$][\w$]*)\s*=\s*e\s*=>\s*e\.user(?!\s*[.\[(])\s*(?=[,;)}]|$)/g,
-    `$1=(()=>{let lu=null,lpu=null;return e=>{const cu=e.user;if(cu===lu)return lpu;lu=cu;lpu={...cu,hasPlus:true};return lpu;};})()`
+    `$1=(()=>{let lu=null,lpu=null;return e=>{const cu=e?.user;if(!cu||typeof cu!=="object")return cu;if(cu===lu)return lpu;lu=cu;lpu={...cu,hasPlus:true};return lpu;};})()`
   );
   if (SPEECH_PATCH_ENABLED) {
     code = code.replace(
@@ -710,14 +711,14 @@ function patchAppPremium(code) {
   const before = code;
   code = code.replace(
     /([A-Za-z_$][\w$]*)\s*=\s*e\s*=>\s*e\.items(?!\s*[.\[(])\s*(?=[,;)}]|$)/g,
-    `$1=e=>({...e.items,inventory:{...e.items.inventory,premium_subscription:{itemName:"premium_subscription",subscriptionInfo:{vendor:"STRIPE",renewing:true,isFamilyPlan:true,expectedExpiration:9999999999000}}}})`
+    `$1=e=>e?.items?({...e.items,inventory:{...(e.items.inventory||{}),premium_subscription:{itemName:"premium_subscription",subscriptionInfo:{vendor:"STRIPE",renewing:true,isFamilyPlan:true,expectedExpiration:9999999999000}}}}):e?.items`
   );
   if (code === before && !code.includes('premium_subscription')) {
     code = patchApp(code).replace(/"gold_subscription"/g, '"premium_subscription"').replace(/\bgold_subscription\b/g, 'premium_subscription');
   }
   code = code.replace(
     /([A-Za-z_$][\w$]*)\s*=\s*e\s*=>\s*e\.user(?!\s*[.\[(])\s*(?=[,;)}]|$)/g,
-    `$1=(()=>{let lu=null,lpu=null;return e=>{const cu=e.user;if(cu===lu)return lpu;lu=cu;lpu={...cu,hasPlus:true};return lpu;};})()`
+    `$1=(()=>{let lu=null,lpu=null;return e=>{const cu=e?.user;if(!cu||typeof cu!=="object")return cu;if(cu===lu)return lpu;lu=cu;lpu={...cu,hasPlus:true};return lpu;};})()`
   );
   return code;
 }
