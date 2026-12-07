@@ -978,10 +978,11 @@ function getRemainingChessClockSeconds() {
             if (el.children.length > 0) continue;
             const txt = (el.textContent || '').trim();
             const m = txt.match(/^(\d{1,2}):(\d{2})$/);
-            if (!m) continue;
+            const sMatch = !m ? txt.match(/^(\d{1,2})s$/i) : null;
+            if (!m && !sMatch) continue;
             const rect = el.getBoundingClientRect();
             if (rect.width <= 0 || rect.height <= 0) continue;
-            const secs = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+            const secs = m ? (parseInt(m[1], 10) * 60 + parseInt(m[2], 10)) : parseInt(sMatch[1], 10);
             if (minSeconds === null || secs < minSeconds) {
                 minSeconds = secs;
             }
@@ -999,18 +1000,21 @@ function computeHumanDelayMs(fen, cfg) {
     let minMs = Math.min(750, maxSec * 250);
     let maxMs = maxSec * 1000;
 
-    // Na abertura (primeiros 3 lances), humanos costumam jogar mais rápido
+    // Na abertura, humanos jogam rápido; no 1º lance limitamos mais ainda para evitar derrota por inatividade
     const fullMove = parseInt((fen || '').split(' ')[5] || '10', 10);
-    if (Number.isFinite(fullMove) && fullMove <= 3) {
+    if (Number.isFinite(fullMove) && fullMove <= 1) {
+        minMs = Math.min(minMs, 600);
+        maxMs = Math.min(maxMs, 2200);
+    } else if (Number.isFinite(fullMove) && fullMove <= 3) {
         minMs = Math.max(450, Math.round(minMs * 0.6));
-        maxMs = Math.max(minMs + 300, Math.round(maxMs * 0.45));
+        maxMs = Math.min(4000, Math.max(minMs + 300, Math.round(maxMs * 0.45)));
     }
 
     // Respeita o relógio restante da partida para nunca perder por tempo
     const remainingSec = getRemainingChessClockSeconds();
     if (remainingSec !== null) {
         if (remainingSec <= 12) {
-            return Math.min(450, Math.max(250, Math.round(remainingSec * 30)));
+            return Math.min(350, Math.max(200, Math.round(remainingSec * 25)));
         }
         if (remainingSec <= 35) {
             maxMs = Math.min(maxMs, Math.max(600, (remainingSec - 10) * 140));
@@ -1050,60 +1054,72 @@ function getChessSearchParams(strength) {
     return { maxDepth: 4, timeLimitMs: 550 };
 }
 
+const ACTIVE_CHESS_STATUSES = new Set(['playing', 'in_progress', 'active', 'started', 'ongoing']);
+
 function getChessMatchContext() {
     const matchEl = document.querySelector('[data-test="challenge challenge-chessMatch"], [data-test="challenge challenge-chessPvpMatch"], [data-test^="challenge challenge-chess"]') || document.querySelector('[data-test^="challenge challenge-"]');
-    const searchRoot = matchEl || document;
-    const canvases = Array.from(searchRoot.querySelectorAll('canvas')).filter(c => {
-        const r = c.getBoundingClientRect();
-        return r.width >= 200 && r.height >= 200;
-    });
-    canvases.sort((a, b) => {
-        const aIsBoard = a.classList.contains('_3Lbq0') ? 1 : 0;
-        const bIsBoard = b.classList.contains('_3Lbq0') ? 1 : 0;
-        if (aIsBoard !== bIsBoard) return bIsBoard - aIsBoard;
-        const ra = a.getBoundingClientRect();
-        const rb = b.getBoundingClientRect();
-        return (rb.width * rb.height) - (ra.width * ra.height);
-    });
+    const roots = matchEl ? [matchEl, document] : [document];
 
     let boardCanvas = null;
     let ctrl = null;
     let rive = null;
     let challengeState = null;
 
-    for (const candidate of canvases) {
-        let cCtrl = null;
-        let cRive = null;
-        let cState = null;
-        let f = window.ru?.ReactFiber(candidate);
-        for (let i = 0; i < 16 && f; i++) {
-            if (f.memoizedProps?.challengeState && !cState) {
-                cState = f.memoizedProps.challengeState;
+    for (const searchRoot of roots) {
+        const canvases = Array.from(searchRoot.querySelectorAll('canvas')).filter(c => {
+            const r = c.getBoundingClientRect();
+            return r.width >= 200 && r.height >= 200;
+        });
+        canvases.sort((a, b) => {
+            const aIsBoard = a.classList.contains('_3Lbq0') ? 1 : 0;
+            const bIsBoard = b.classList.contains('_3Lbq0') ? 1 : 0;
+            if (aIsBoard !== bIsBoard) return bIsBoard - aIsBoard;
+            const ra = a.getBoundingClientRect();
+            const rb = b.getBoundingClientRect();
+            return (rb.width * rb.height) - (ra.width * ra.height);
+        });
+
+        for (const candidate of canvases) {
+            let cCtrl = null;
+            let cRive = null;
+            let cState = null;
+            let f = window.ru?.ReactFiber(candidate);
+            for (let i = 0; i < 28 && f; i++) {
+                if (f.memoizedProps?.challengeState && !cState) {
+                    cState = f.memoizedProps.challengeState;
+                }
+                let ms = f.memoizedState;
+                while (ms) {
+                    const c = ms.memoizedState?.current;
+                    if (c && typeof c.makeMove === 'function' && typeof c.observeGameState === 'function') cCtrl = c;
+                    if (c && c.artboard && c.animator) cRive = c;
+                    ms = ms.next;
+                }
+                f = f.return;
             }
-            let ms = f.memoizedState;
-            while (ms) {
-                const c = ms.memoizedState?.current;
-                if (c && typeof c.makeMove === 'function' && typeof c.observeGameState === 'function') cCtrl = c;
-                if (c && c.artboard && c.animator) cRive = c;
-                ms = ms.next;
+            if (cCtrl) {
+                boardCanvas = candidate;
+                ctrl = cCtrl;
+                rive = cRive;
+                challengeState = cState;
+                break;
             }
-            f = f.return;
         }
-        if (cCtrl) {
-            boardCanvas = candidate;
-            ctrl = cCtrl;
-            rive = cRive;
-            challengeState = cState;
-            break;
-        }
+        if (boardCanvas && ctrl) break;
     }
 
     if (!boardCanvas || !ctrl) return null;
     const gs = ctrl.observeGameState()?.g2?.();
-    if (!gs || !gs.fen) return null;
+    if (!gs || !gs.fen || gs.userColor == null || gs.currentPlayer == null) return null;
+
+    const userColor = String(gs.userColor).toUpperCase().startsWith('B') ? 'b' : 'w';
+    const currentPlayer = String(gs.currentPlayer).toUpperCase().startsWith('B') ? 'b' : 'w';
 
     const fObj = gs.fen;
-    const active = fObj.r1c_1 || (String(fObj.activeColor || '').toUpperCase().startsWith('B') ? 'b' : 'w');
+    const rawActive = fObj.r1c_1;
+    const active = (rawActive === 'w' || rawActive === 'b')
+        ? rawActive
+        : (fObj.activeColor ? (String(fObj.activeColor).toUpperCase().startsWith('B') ? 'b' : 'w') : currentPlayer);
     let castling = '';
     if (fObj.whiteCanCastleKingSide) castling += 'K';
     if (fObj.whiteCanCastleQueenSide) castling += 'Q';
@@ -1122,15 +1138,15 @@ function getChessMatchContext() {
     }
 
     const fen = `${fObj.piecePlacementString} ${active} ${castling} ${ep} ${fObj.halfMoveClock || 0} ${fObj.fullMoveNumber || 1}`;
-    const userColor = String(gs.userColor || '').toUpperCase().startsWith('B') ? 'b' : 'w';
-    const currentPlayer = String(gs.currentPlayer || '').toUpperCase().startsWith('B') ? 'b' : 'w';
-    const matchStatus = challengeState?.guess?.matchState?.status || 'playing';
+    const matchStatus = String(challengeState?.guess?.matchState?.status || 'playing').toLowerCase();
 
     return { boardCanvas, ctrl, rive, gs, fen, userColor, currentPlayer, matchStatus };
 }
 
 async function clickChessCanvasAt(boardCanvas, x, y) {
     const opts = { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, view: window };
+    boardCanvas.dispatchEvent(new PointerEvent('pointermove', { ...opts, buttons: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+    boardCanvas.dispatchEvent(new MouseEvent('mousemove', opts));
     boardCanvas.dispatchEvent(new PointerEvent('pointerdown', { ...opts, buttons: 1, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
     boardCanvas.dispatchEvent(new MouseEvent('mousedown', opts));
     boardCanvas.dispatchEvent(new PointerEvent('pointerup', { ...opts, buttons: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
@@ -1179,7 +1195,7 @@ async function clickPromotionChoice(ctx, toSq, promo) {
     return false;
 }
 
-async function executeChessMatchMove(ctx, uci) {
+async function executeChessMatchMove(ctx, uci, isRetry = false) {
     const { boardCanvas, boardLeft, boardTop, sqSize } = getChessBoardGeometry(ctx);
     const isBlack = ctx.userColor === 'b';
 
@@ -1206,8 +1222,19 @@ async function executeChessMatchMove(ctx, uci) {
         }
     }
 
+    // Em retentativa, se a peça de origem ficou selecionada da tentativa anterior, clicar no destino já conclui o lance
+    if (isRetry && !promo) {
+        await clickSq(toSq);
+        await new Promise(r => setTimeout(r, 140));
+        const afterTo = getChessMatchContext();
+        if (!afterTo || afterTo.fen !== ctx.fen || afterTo.currentPlayer !== ctx.userColor) {
+            window.chess_match_runtime.lastPromoPendingFen = null;
+            return;
+        }
+    }
+
     await clickSq(fromSq);
-    await new Promise(r => setTimeout(r, 180));
+    await new Promise(r => setTimeout(r, 140));
     await clickSq(toSq);
 
     if (promo) {
@@ -1226,6 +1253,12 @@ async function executeChessMatchMove(ctx, uci) {
         }
     } else {
         window.chess_match_runtime.lastPromoPendingFen = null;
+        await new Promise(r => setTimeout(r, 180));
+        const fresh = getChessMatchContext();
+        if (fresh && fresh.fen === ctx.fen && fresh.currentPlayer === ctx.userColor) {
+            // Se o 2º clique foi ignorado durante animação, tenta clicar novamente no destino
+            await clickSq(toSq);
+        }
     }
 }
 
@@ -1351,7 +1384,7 @@ async function runChessMatchStep(forceSingle = false) {
         return;
     }
 
-    if (ctx.matchStatus !== 'playing') {
+    if (!ACTIVE_CHESS_STATUSES.has(ctx.matchStatus)) {
         // Nunca desativa o toggle manualmente do usuário; só desativa se foi ativado pela Sequência Automática
         window.chess_match_runtime.lastPlayedFen = null;
         if (window.chess_match_runtime.autoEnabledBySequence) {
@@ -1385,6 +1418,7 @@ async function runChessMatchStep(forceSingle = false) {
         window.chess_match_runtime.plannedHumanDelayMs = computeHumanDelayMs(ctx.fen, window.chess_match_config);
     }
 
+    let isRetry = false;
     if (!forceSingle) {
         const requiredWaitMs = window.chess_match_config.humanMode
             ? Math.max(450, window.chess_match_runtime.plannedHumanDelayMs || 450)
@@ -1396,11 +1430,12 @@ async function runChessMatchStep(forceSingle = false) {
             return;
         }
         if (window.chess_match_runtime.lastPlayedFen === ctx.fen) {
-            // Se já tentou jogar nesse FEN há menos de 2s, aguarda a resposta do tabuleiro;
-            // se passou de 2s e o FEN não mudou (clique perdido durante animação), tenta novamente.
-            if (Date.now() - window.chess_match_runtime.lastPlayedAt < 2000) {
+            // Se já tentou jogar nesse FEN há menos de 900ms, aguarda a resposta do tabuleiro;
+            // se passou de 900ms e o FEN não mudou (clique perdido durante animação), tenta novamente.
+            if (Date.now() - window.chess_match_runtime.lastPlayedAt < 900) {
                 return;
             }
+            isRetry = true;
             window.chess_match_runtime.lastPlayedFen = null;
         }
     }
@@ -1421,7 +1456,7 @@ async function runChessMatchStep(forceSingle = false) {
         window.chess_match_runtime.lastPlayedFen = ctx.fen;
         window.chess_match_runtime.lastPlayedAt = Date.now();
         window.log(`[Duo Tools] Xadrez Bot (${window.chess_match_config.strength}, d=${result.depth}, score=${result.score}): ${result.uci}`);
-        await executeChessMatchMove(ctx, result.uci);
+        await executeChessMatchMove(ctx, result.uci, isRetry);
         publishChessMatchState({
             statusKey: 'chess_stat_played',
             statusArgs: [formatted],
