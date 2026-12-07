@@ -211,23 +211,27 @@ export default class DuolingoChallenge {
     async solve_chess () {
         const node = autolingo.challenge_node || {};
         const info = node.chessPuzzleInfo;
-        let moveLine = info?.correctMoves?.[0];
-        if (!moveLine && info?.moveEvaluationsForPositions) {
+        let moves = [];
+        if (Array.isArray(info?.correctMoves) && info.correctMoves.length > 0) {
+            if (info.correctMoves.length > 1 && info.correctMoves.every(m => /^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(String(m || '').trim()))) {
+                moves = info.correctMoves.map(m => String(m).trim()).filter(Boolean);
+            } else {
+                moves = String(info.correctMoves[0] || '').trim().split(/\s+/).filter(Boolean);
+            }
+        }
+        if (moves.length === 0 && info?.moveEvaluationsForPositions) {
             for (const posMoves of Object.values(info.moveEvaluationsForPositions)) {
                 const correctEntry = Array.isArray(posMoves) && posMoves.find(m => m?.moveCorrectness === 'correct' && m?.move);
                 if (correctEntry) {
-                    moveLine = correctEntry.move;
+                    moves = String(correctEntry.move).trim().split(/\s+/).filter(Boolean);
                     break;
                 }
             }
         }
-        if (!moveLine) {
+        if (moves.length === 0) {
             window.log("[Duo Tools] Xadrez: correctMoves não encontrado.");
             return;
         }
-
-        const moves = moveLine.trim().split(/\s+/).filter(Boolean);
-        if (moves.length === 0) return;
 
         const challengeEl = document.querySelector('[data-test^="challenge challenge-"]') || document;
         const findBoardCanvas = () => {

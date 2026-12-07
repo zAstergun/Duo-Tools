@@ -1056,17 +1056,15 @@ function getChessSearchParams(strength) {
 
 const ACTIVE_CHESS_STATUSES = new Set(['playing', 'in_progress', 'active', 'started', 'ongoing']);
 
-function getChessMatchContext() {
-    const matchEl = document.querySelector('[data-test="challenge challenge-chessMatch"], [data-test="challenge challenge-chessPvpMatch"], [data-test^="challenge challenge-chess"]') || document.querySelector('[data-test^="challenge challenge-"]');
+function findChessBoardCanvases() {
+    const matchEl = document.querySelector('[data-test="challenge challenge-chessMatch"], [data-test="challenge challenge-chessPvpMatch"], [data-test^="challenge challenge-chess"], [data-test="challenge challenge-normal"]') || document.querySelector('[data-test^="challenge challenge-"]');
     const roots = matchEl ? [matchEl, document] : [document];
-
-    let boardCanvas = null;
-    let ctrl = null;
-    let rive = null;
-    let challengeState = null;
+    const seen = new Set();
+    const result = [];
 
     for (const searchRoot of roots) {
         const canvases = Array.from(searchRoot.querySelectorAll('canvas')).filter(c => {
+            if (seen.has(c)) return false;
             const r = c.getBoundingClientRect();
             return r.width >= 200 && r.height >= 200;
         });
@@ -1078,34 +1076,45 @@ function getChessMatchContext() {
             const rb = b.getBoundingClientRect();
             return (rb.width * rb.height) - (ra.width * ra.height);
         });
-
-        for (const candidate of canvases) {
-            let cCtrl = null;
-            let cRive = null;
-            let cState = null;
-            let f = window.ru?.ReactFiber(candidate);
-            for (let i = 0; i < 28 && f; i++) {
-                if (f.memoizedProps?.challengeState && !cState) {
-                    cState = f.memoizedProps.challengeState;
-                }
-                let ms = f.memoizedState;
-                while (ms) {
-                    const c = ms.memoizedState?.current;
-                    if (c && typeof c.makeMove === 'function' && typeof c.observeGameState === 'function') cCtrl = c;
-                    if (c && c.artboard && c.animator) cRive = c;
-                    ms = ms.next;
-                }
-                f = f.return;
-            }
-            if (cCtrl) {
-                boardCanvas = candidate;
-                ctrl = cCtrl;
-                rive = cRive;
-                challengeState = cState;
-                break;
-            }
+        for (const c of canvases) {
+            seen.add(c);
+            result.push(c);
         }
-        if (boardCanvas && ctrl) break;
+    }
+    return result;
+}
+
+function getChessMatchContext() {
+    let boardCanvas = null;
+    let ctrl = null;
+    let rive = null;
+    let challengeState = null;
+
+    for (const candidate of findChessBoardCanvases()) {
+        let cCtrl = null;
+        let cRive = null;
+        let cState = null;
+        let f = window.ru?.ReactFiber(candidate);
+        for (let i = 0; i < 28 && f; i++) {
+            if (f.memoizedProps?.challengeState && !cState) {
+                cState = f.memoizedProps.challengeState;
+            }
+            let ms = f.memoizedState;
+            while (ms) {
+                const c = ms.memoizedState?.current;
+                if (c && typeof c.makeMove === 'function' && typeof c.observeGameState === 'function') cCtrl = c;
+                if (c && c.artboard && c.animator) cRive = c;
+                ms = ms.next;
+            }
+            f = f.return;
+        }
+        if (cCtrl) {
+            boardCanvas = candidate;
+            ctrl = cCtrl;
+            rive = cRive;
+            challengeState = cState;
+            break;
+        }
     }
 
     if (!boardCanvas || !ctrl) return null;
@@ -1140,7 +1149,98 @@ function getChessMatchContext() {
     const fen = `${fObj.piecePlacementString} ${active} ${castling} ${ep} ${fObj.halfMoveClock || 0} ${fObj.fullMoveNumber || 1}`;
     const matchStatus = String(challengeState?.guess?.matchState?.status || 'playing').toLowerCase();
 
-    return { boardCanvas, ctrl, rive, gs, fen, userColor, currentPlayer, matchStatus };
+    return { isPuzzle: false, boardCanvas, ctrl, rive, gs, fen, userColor, currentPlayer, matchStatus };
+}
+
+function getChessPuzzleContext() {
+    for (const candidate of findChessBoardCanvases()) {
+        let challenge = null;
+        let challengeState = null;
+        let rive = null;
+        let f = window.ru?.ReactFiber(candidate);
+        for (let i = 0; i < 28 && f; i++) {
+            const mp = f.memoizedProps;
+            if (mp?.challenge?.chessPuzzleInfo && !challenge) {
+                challenge = mp.challenge;
+            }
+            if (mp?.challengeState && !challengeState) {
+                challengeState = mp.challengeState;
+            }
+            let ms = f.memoizedState;
+            while (ms) {
+                const c = ms.memoizedState?.current;
+                if (c && c.artboard && c.animator) rive = c;
+                ms = ms.next;
+            }
+            f = f.return;
+        }
+        if (!challenge?.chessPuzzleInfo) continue;
+
+        const guess = challengeState?.guess || {};
+        const fen = guess.boardFen || challenge.fen;
+        if (!fen) continue;
+
+        const initialSide = String((challenge.fen || fen).split(' ')[1] || 'w').toLowerCase() === 'b' ? 'b' : 'w';
+        const activeSide = String(fen.split(' ')[1] || initialSide).toLowerCase() === 'b' ? 'b' : 'w';
+        const gradingType = String(guess.gradingState?.type || 'ungraded').toLowerCase();
+        const nextBtn = document.querySelector('[data-test="player-next"]');
+        const isNextVisible = !!(nextBtn && !nextBtn.disabled && nextBtn.getAttribute('aria-disabled') !== 'true' && nextBtn.getBoundingClientRect().width > 0);
+        const matchStatus = (gradingType === 'correct' || isNextVisible) ? 'won' : 'playing';
+        const isPuzzleError = gradingType === 'incorrect' || gradingType === 'suboptimal';
+        const completedMoveCount = Number.isFinite(guess.completedMoveCount)
+            ? guess.completedMoveCount
+            : (Array.isArray(guess.moveHistory) ? guess.moveHistory.length : 0);
+
+        return {
+            isPuzzle: true,
+            boardCanvas: candidate,
+            rive,
+            fen,
+            userColor: initialSide,
+            currentPlayer: activeSide,
+            matchStatus,
+            isPuzzleError,
+            challenge,
+            chessPuzzleInfo: challenge.chessPuzzleInfo,
+            completedMoveCount,
+            moveHistory: Array.isArray(guess.moveHistory) ? guess.moveHistory : []
+        };
+    }
+    return null;
+}
+
+function findBestPuzzleMove(ctx, params) {
+    const info = ctx.chessPuzzleInfo;
+    if (info?.moveEvaluationsForPositions) {
+        const shortFen = ctx.fen.trim().split(/\s+/).slice(0, 2).join(' ');
+        let evals = info.moveEvaluationsForPositions[ctx.fen] || info.moveEvaluationsForPositions[shortFen];
+        if (!evals) {
+            for (const [k, v] of Object.entries(info.moveEvaluationsForPositions)) {
+                if (k.trim().split(/\s+/).slice(0, 2).join(' ') === shortFen) {
+                    evals = v;
+                    break;
+                }
+            }
+        }
+        if (Array.isArray(evals)) {
+            const correctEntry = evals.find(m => m?.moveCorrectness === 'correct' && m?.move);
+            if (correctEntry) {
+                return { uci: correctEntry.move.trim().toLowerCase(), depth: 0, score: 'puzzle' };
+            }
+        }
+    }
+
+    if (Array.isArray(info?.correctMoves) && info.correctMoves.length > 0) {
+        const moves = (info.correctMoves.length === 1 && /\s/.test(info.correctMoves[0].trim()))
+            ? info.correctMoves[0].trim().split(/\s+/).filter(Boolean)
+            : info.correctMoves.map(m => String(m || '').trim()).filter(Boolean);
+        const nextMove = moves[ctx.completedMoveCount];
+        if (nextMove && /^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(nextMove)) {
+            return { uci: nextMove.toLowerCase(), depth: 0, score: 'puzzle' };
+        }
+    }
+
+    return findBestChessMove(ctx.fen, params);
 }
 
 async function clickChessCanvasAt(boardCanvas, x, y) {
@@ -1156,16 +1256,39 @@ async function clickChessCanvasAt(boardCanvas, x, y) {
 
 function getChessBoardGeometry(ctx) {
     const { boardCanvas, rive } = ctx;
-    const aw = rive?.artboard?.bounds ? (rive.artboard.bounds.maxX - rive.artboard.bounds.minX) : 405;
-    const ah = rive?.artboard?.bounds ? (rive.artboard.bounds.maxY - rive.artboard.bounds.minY) : 500;
     const rect = boardCanvas.getBoundingClientRect();
-    const scale = Math.min(rect.width / aw, rect.height / ah);
-    const renderedW = aw * scale;
-    const renderedH = ah * scale;
-    const boardLeft = rect.left + (rect.width - renderedW) / 2;
-    const boardTop = rect.top + (rect.height - renderedH) / 2 + ((ah - aw) / 2) * scale;
-    const sqSize = renderedW / 8;
-    return { boardCanvas, boardLeft, boardTop, sqSize };
+    let boardLeft = rect.left;
+    let boardTop = rect.top;
+    let sqSize = rect.width / 8;
+
+    if (rive?.artboard?.bounds || (!ctx.isPuzzle && Math.abs(rect.width - rect.height) > 10)) {
+        const aw = rive?.artboard?.bounds ? (rive.artboard.bounds.maxX - rive.artboard.bounds.minX) : 405;
+        const ah = rive?.artboard?.bounds ? (rive.artboard.bounds.maxY - rive.artboard.bounds.minY) : 500;
+        const scale = Math.min(rect.width / aw, rect.height / ah);
+        const renderedW = aw * scale;
+        const renderedH = ah * scale;
+        boardLeft = rect.left + (rect.width - renderedW) / 2;
+        boardTop = rect.top + (rect.height - renderedH) / 2 + ((ah - aw) / 2) * scale;
+        sqSize = renderedW / 8;
+    }
+
+    let clipLeft = Math.max(rect.left, 0);
+    let clipTop = Math.max(rect.top, 0);
+    let clipRight = Math.min(rect.right, window.innerWidth);
+    let clipBottom = Math.min(rect.bottom, window.innerHeight);
+    let ancestor = boardCanvas.parentElement;
+    for (let i = 0; i < 3 && ancestor; i++) {
+        const ar = ancestor.getBoundingClientRect();
+        if (ar.width > 0 && ar.height > 0) {
+            clipLeft = Math.max(clipLeft, ar.left);
+            clipTop = Math.max(clipTop, ar.top);
+            clipRight = Math.min(clipRight, ar.right);
+            clipBottom = Math.min(clipBottom, ar.bottom);
+        }
+        ancestor = ancestor.parentElement;
+    }
+
+    return { boardCanvas, boardLeft, boardTop, sqSize, clipLeft, clipTop, clipRight, clipBottom };
 }
 
 async function clickPromotionChoice(ctx, toSq, promo) {
@@ -1196,7 +1319,7 @@ async function clickPromotionChoice(ctx, toSq, promo) {
 }
 
 async function executeChessMatchMove(ctx, uci, isRetry = false) {
-    const { boardCanvas, boardLeft, boardTop, sqSize } = getChessBoardGeometry(ctx);
+    const { boardCanvas, boardLeft, boardTop, sqSize, clipLeft, clipTop, clipRight, clipBottom } = getChessBoardGeometry(ctx);
     const isBlack = ctx.userColor === 'b';
 
     const clickSq = async (sq) => {
@@ -1204,8 +1327,22 @@ async function executeChessMatchMove(ctx, uci, isRetry = false) {
         const rank = parseInt(sq[1], 10);
         const col = isBlack ? (7 - file) : file;
         const row = isBlack ? (rank - 1) : (8 - rank);
-        const x = boardLeft + (col + 0.5) * sqSize;
-        const y = boardTop + (row + 0.5) * sqSize;
+        const sqLeft = boardLeft + col * sqSize;
+        const sqTop = boardTop + row * sqSize;
+        const sqRight = sqLeft + sqSize;
+        const sqBottom = sqTop + sqSize;
+        let x = sqLeft + 0.5 * sqSize;
+        let y = sqTop + 0.5 * sqSize;
+        const overlapLeft = Math.max(sqLeft, clipLeft);
+        const overlapRight = Math.min(sqRight, clipRight);
+        if (overlapRight > overlapLeft + 4 && (x < clipLeft + 4 || x > clipRight - 4)) {
+            x = (overlapLeft + overlapRight) / 2;
+        }
+        const overlapTop = Math.max(sqTop, clipTop);
+        const overlapBottom = Math.min(sqBottom, clipBottom);
+        if (overlapBottom > overlapTop + 4 && (y < clipTop + 4 || y > clipBottom - 4)) {
+            y = (overlapTop + overlapBottom) / 2;
+        }
         await clickChessCanvasAt(boardCanvas, x, y);
     };
 
@@ -1352,10 +1489,10 @@ async function runChessMatchStep(forceSingle = false) {
 
     const isLobbyPage = !!document.querySelector('[data-test="chess-match-play-button"]');
     const path = window.location.pathname || '';
-    const isMatchUrl = /^\/chess-match(\/|$)/i.test(path) || path.includes('/chess-pvp');
+    const isMatchUrl = /^\/chess-match(\/|$)/i.test(path) || path.includes('/chess-pvp') || /^\/chess-daily-puzzle-session(\/|$)/i.test(path);
     const isMatchPage = !isLobbyPage && (
         isMatchUrl
-        || !!document.querySelector('[data-test="challenge challenge-chessMatch"], [data-test="challenge challenge-chessPvpMatch"], [data-test^="challenge challenge-chess"]')
+        || !!document.querySelector('[data-test="challenge challenge-chessMatch"], [data-test="challenge challenge-chessPvpMatch"], [data-test^="challenge challenge-chess"], [data-test="challenge challenge-normal"] canvas._3Lbq0')
     );
     if (!isMatchPage) {
         window.chess_match_runtime.lastPlayedFen = null;
@@ -1372,7 +1509,7 @@ async function runChessMatchStep(forceSingle = false) {
         return;
     }
 
-    const ctx = getChessMatchContext();
+    const ctx = getChessMatchContext() || getChessPuzzleContext();
     const shouldAutoAdvancePostMatch = !!(window.chess_match_config.autoStart || (window.auto_seq_config?.enabled && window.auto_seq_state?.isRunning));
     if (!ctx) {
         window.chess_match_runtime.lastPlayedFen = null;
@@ -1404,6 +1541,10 @@ async function runChessMatchStep(forceSingle = false) {
         return;
     }
 
+    if (ctx.isPuzzleError) {
+        return;
+    }
+
     if (ctx.currentPlayer !== ctx.userColor) {
         window.chess_match_runtime.lastObservedFen = null;
         window.chess_match_runtime.lastPlayedFen = null;
@@ -1430,9 +1571,9 @@ async function runChessMatchStep(forceSingle = false) {
             return;
         }
         if (window.chess_match_runtime.lastPlayedFen === ctx.fen) {
-            // Se já tentou jogar nesse FEN há menos de 900ms, aguarda a resposta do tabuleiro;
-            // se passou de 900ms e o FEN não mudou (clique perdido durante animação), tenta novamente.
-            if (Date.now() - window.chess_match_runtime.lastPlayedAt < 900) {
+            // Se já tentou jogar nesse FEN há menos de 900ms (ou 1800ms em puzzle para aguardar resposta do oponente), aguarda
+            const retryWaitMs = ctx.isPuzzle ? 1800 : 900;
+            if (Date.now() - window.chess_match_runtime.lastPlayedAt < retryWaitMs) {
                 return;
             }
             isRetry = true;
@@ -1446,7 +1587,7 @@ async function runChessMatchStep(forceSingle = false) {
         await new Promise(r => setTimeout(r, 30));
 
         const params = getChessSearchParams(window.chess_match_config.strength);
-        const result = findBestChessMove(ctx.fen, params);
+        const result = ctx.isPuzzle ? findBestPuzzleMove(ctx, params) : findBestChessMove(ctx.fen, params);
         if (!result || !result.uci) {
             publishChessMatchState({ isRunning: !!window.chess_match_config.enabled, statusKey: 'chess_stat_ended', statusArgs: [], statusType: 'success' });
             return;
