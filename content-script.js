@@ -264,6 +264,21 @@
 
   window.addEventListener('message', async (event) => {
     if (event.source !== window) return;
+
+    if (event.data?.source === 'duo-tools-telemetry') {
+      if (!isExtensionContextValid()) return;
+      try {
+        chrome.runtime.sendMessage({
+          action: 'log_error',
+          context: event.data.context || 'page_telemetry',
+          error: event.data.msg,
+          level: event.data.level || 'warn',
+          extraData: event.data.extraData || {}
+        });
+      } catch {}
+      return;
+    }
+
     if (event.data?.source !== 'duo-tools-request-patch') return;
     if (!isExtensionContextValid()) return;
 
@@ -285,6 +300,15 @@
           patched: response.patched || null
         }, '*');
       } else {
+        if (response?.error) {
+          chrome.runtime.sendMessage({
+            action: 'log_error',
+            context: 'page_patch_fetch',
+            error: `FETCH_AND_PATCH falhou para ${url.split('/').pop()}: ${response.error}`,
+            level: 'warn',
+            extraData: { url }
+          });
+        }
         // Devolve null para que o page-patch.js injete o original
         window.postMessage({
           source: 'duo-tools-patched',
@@ -303,6 +327,7 @@
       window.postMessage({
         source: 'duo-tools-patched',
         url: url,
+        changed: false,
         patched: null
       }, '*');
     }

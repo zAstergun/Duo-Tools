@@ -14,30 +14,34 @@ let xpFarmStopped = false;
 
 // ─── Sistema de Telemetria (buffer de erros) ─────────────────
 const MAX_ERROR_LOG = 1000;
+let logWriteQueue = Promise.resolve();
 
-async function logError(context, error, extraData = {}, level = 'error') {
-  try {
-    const entry = {
-      timestamp: new Date().toISOString(),
-      level: level,
-      context: context,
-      message: String(error?.message || error || 'Unknown log message'),
-      stack: error?.stack ? error.stack.split('\n').slice(0, 3).join('\n') : undefined,
-      extensionVersion: chrome.runtime.getManifest().version,
-      extraData: extraData
-    };
+function logError(context, error, extraData = {}, level = 'error') {
+  logWriteQueue = logWriteQueue.then(async () => {
+    try {
+      const entry = {
+        timestamp: new Date().toISOString(),
+        level: level,
+        context: context,
+        message: String(error?.message || error || 'Unknown log message'),
+        stack: error?.stack ? error.stack.split('\n').slice(0, 3).join('\n') : undefined,
+        extensionVersion: chrome.runtime.getManifest().version,
+        extraData: extraData
+      };
 
-    const stored = await chrome.storage.local.get(['errorLog']);
-    const log = Array.isArray(stored.errorLog) ? stored.errorLog : [];
-    log.push(entry);
-    // Mantém apenas os últimos MAX_ERROR_LOG erros
-    while (log.length > MAX_ERROR_LOG) log.shift();
-    await chrome.storage.local.set({ errorLog: log });
-    console.warn(`[Duo Tools] Erro registrado (${context}):`, entry.message);
-  } catch (e) {
-    // Falha silenciosa — não queremos que o log de erros cause mais erros
-    console.warn('[Duo Tools] Falha ao registrar erro:', e);
-  }
+      const stored = await chrome.storage.local.get(['errorLog']);
+      const log = Array.isArray(stored.errorLog) ? stored.errorLog : [];
+      log.push(entry);
+      // Mantém apenas os últimos MAX_ERROR_LOG erros
+      while (log.length > MAX_ERROR_LOG) log.shift();
+      await chrome.storage.local.set({ errorLog: log });
+      console.warn(`[Duo Tools] Erro registrado (${context}):`, entry.message);
+    } catch (e) {
+      // Falha silenciosa — não queremos que o log de erros cause mais erros
+      console.warn('[Duo Tools] Falha ao registrar erro:', e);
+    }
+  });
+  return logWriteQueue;
 }
 
 // Handler de mensagem para exportar o log de erros (usado pelo popup/widget)
@@ -689,10 +693,10 @@ function applyPatchesBg(url, code, PATCH_MODE = 1) {
   }
 }
 
-function patchApp(code, SPEECH_PATCH_ENABLED = true) {
+function patchApp(code, SPEECH_PATCH_ENABLED = false) {
   code = code.replace(
     /([A-Za-z_$][\w$]*)\s*=\s*e\s*=>\s*e\.items(?!\s*[.\[(])\s*(?=[,;)}]|$)/g,
-    `$1=e=>e?.items?({...e.items,inventory:{...(e.items.inventory||{}),gold_subscription:{itemName:"gold_subscription",subscriptionInfo:{vendor:"STRIPE",renewing:true,isFamilyPlan:true,expectedExpiration:9999999999000}}}}):e?.items`
+    `$1=(()=>{let li=null,lpi=null;return e=>{const ci=e?.items;if(!ci||typeof ci!=="object")return ci;if(ci===li)return lpi;li=ci;lpi={...ci,inventory:{...(ci.inventory||{}),gold_subscription:{itemName:"gold_subscription",subscriptionInfo:{vendor:"STRIPE",renewing:true,isFamilyPlan:true,expectedExpiration:9999999999000}}}};return lpi;};})()`
   );
   code = code.replace(
     /([A-Za-z_$][\w$]*)\s*=\s*e\s*=>\s*e\.user(?!\s*[.\[(])\s*(?=[,;)}]|$)/g,
@@ -711,7 +715,7 @@ function patchAppPremium(code) {
   const before = code;
   code = code.replace(
     /([A-Za-z_$][\w$]*)\s*=\s*e\s*=>\s*e\.items(?!\s*[.\[(])\s*(?=[,;)}]|$)/g,
-    `$1=e=>e?.items?({...e.items,inventory:{...(e.items.inventory||{}),premium_subscription:{itemName:"premium_subscription",subscriptionInfo:{vendor:"STRIPE",renewing:true,isFamilyPlan:true,expectedExpiration:9999999999000}}}}):e?.items`
+    `$1=(()=>{let li=null,lpi=null;return e=>{const ci=e?.items;if(!ci||typeof ci!=="object")return ci;if(ci===li)return lpi;li=ci;lpi={...ci,inventory:{...(ci.inventory||{}),premium_subscription:{itemName:"premium_subscription",subscriptionInfo:{vendor:"STRIPE",renewing:true,isFamilyPlan:true,expectedExpiration:9999999999000}}}};return lpi;};})()`
   );
   if (code === before && !code.includes('premium_subscription')) {
     code = patchApp(code).replace(/"gold_subscription"/g, '"premium_subscription"').replace(/\bgold_subscription\b/g, 'premium_subscription');
