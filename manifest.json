@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Duo Tools - Helper for Duolingo",
-  "version": "2.0.2",
-  "default_locale": "pt_BR",
+  "name": "Duolingo Helper - Duo Tools",
+  "version": "2.0.3",
+  "default_locale": "en",
   "description": "__MSG_extDesc__",
   "icons": {
     "16": "icons/icon16.png",
