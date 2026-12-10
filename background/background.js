@@ -272,9 +272,9 @@ async function runXPFarm(targetXP, enableBonus) {
     const decoded = JSON.parse(atob(jwtPayload));
     const sub = decoded.sub;
 
-    // Busca idioma do usuário
+    // Busca idioma do usuário (inclui courses como fallback para cursos sem learningLanguage, como Xadrez)
     const userResult = await duolingoFetchViaContentScript(
-      `https://www.duolingo.com/2017-06-30/users/${sub}?fields=fromLanguage,learningLanguage`,
+      `https://www.duolingo.com/2017-06-30/users/${sub}?fields=fromLanguage,learningLanguage,courses`,
       'GET', headers, undefined
     );
 
@@ -286,7 +286,20 @@ async function runXPFarm(targetXP, enableBonus) {
       return 0;
     }
 
-    const { fromLanguage, learningLanguage } = JSON.parse(userResult.body);
+    const userData = JSON.parse(userResult.body);
+    let fromLanguage = userData.fromLanguage || 'en';
+    let learningLanguage = userData.learningLanguage;
+    if (!learningLanguage) {
+      const fallbackCourse = Array.isArray(userData.courses)
+        ? userData.courses.find(c => c && c.learningLanguage && c.learningLanguage !== 'ch')
+        : null;
+      if (fallbackCourse) {
+        learningLanguage = fallbackCourse.learningLanguage;
+        fromLanguage = fallbackCourse.fromLanguage || fromLanguage;
+      } else {
+        learningLanguage = fromLanguage === 'en' ? 'es' : 'en';
+      }
+    }
     let xp = 0;
 
     for (let i = 0; i < LESSONS; i++) {
